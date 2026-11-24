@@ -226,3 +226,21 @@ smoothed `s/it` the bar prints: a step that really took 169 s can be displayed a
 Both are pinned by mutation tests in `tests/test_train_progress.py`. The GPU snapshot is a
 cross-check, not the verdict: normal long runs draw ~500 W / 26 GiB, paging shows 100%
 util at ~140 W with ~32 GiB used.
+
+A checkpoint directory is not automatically a resume point. On 2026-11-24 the run was
+stopped mid-save at step 300 and `checkpoint-300` contained only `README.md`. `checkpoints()`
+therefore checks the five files a resume needs, reports each one as `OK` or
+`INCOMPLETE:<missing files>`, and prints a separate `resume from` line that only ever
+names a complete checkpoint. The two required-file lists are pinned equal by a test.
+
+Resume a stopped run with a **complete** checkpoint (a half-written one is refused before
+any weight is loaded):
+
+```powershell
+.venv\Scripts\python.exe -u -m shingan train lora `
+    --train-config configs\train\qlora_qwen3_14b_seq4096.yaml `
+    --train-file data\processed\sft_stage2_wide_seq4096\train.jsonl `
+    --eval-file data\processed\sft_stage2_wide_seq4096\valid.jsonl `
+    --output-dir artifacts\lora-wide-seq4096 `
+    --resume-from-checkpoint artifacts\lora-wide-seq4096\checkpoint-250
+```

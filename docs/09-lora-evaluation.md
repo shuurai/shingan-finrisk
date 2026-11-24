@@ -2034,3 +2034,52 @@ curl -X POST http://127.0.0.1:8188/free -H "Content-Type: application/json" \
 复测命令同上 `train_progress.py`；若平均步时回落到 ~25 s 且功率回到 ~500 W，说明是显存
 争用；否则是长批次自身越界，需更窄语料或更大显存机器。**F1 仍未回答**：模型没训完
 就没有打分，也不该拿中途 checkpoint 当结论。
+
+### 27.7 训练在 300/457 被外部终止；从 checkpoint-250 恢复（2026-11-24 21:18）
+
+**只读复核**（`train_progress.py`）：`lora_train_wide_seq4096.log` 最后写入 `17:29:02`，
+已 13,828 s 未动，判 `STALLED`；进度 `300/457`（65.6%），tqdm 累计 `6h29m03s`。日志尾部
+无 traceback，最后一行是 `300/457 [6:29:03<4:12:58, 96.68s/it]` 与 step 300 的 loss
+`0.7339` —— **不是崩溃，是进程被外部终止**。GPU 当时 `6% / 1,302 MiB / 41 W`，进程表
+无训练 python。
+
+**checkpoint-300 是半写入，不是恢复点**：目录只有 `README.md`（5,194 B），缺
+`adapter_model.safetensors` / `optimizer.pt` / `scheduler.pt` / `rng_state.pth` /
+`trainer_state.json` —— 保存过程被中断。`checkpoint-150/200/250` 五件齐全，
+`checkpoint-250` 的 `global_step=250` / `epoch=0.5474` 是**真实恢复点**。已把半写入目录
+改名为 `incomplete-checkpoint-300` 保留证据，避免与恢复后 step 300 的新保存重名；它不以
+`checkpoint-` 开头，也不会进 Trainer 的旋转 glob。
+
+**为什么先补代码再重启**：仓库原本没有恢复入口 —— `trainer.train()` 不带参数，CLI 无
+`--resume-from-checkpoint`。直接改命令等于绕过所有门禁；所以新增
+`assert_checkpoint_is_complete()`（纯函数、加载权重前执行，缺任一必需文件或 `global_step`
+非法即抛 `IncompleteCheckpoint` 并点名文件）、`resume_train_kwargs()`（新跑不传关键字，
+恢复才传一个）、CLI 选项，以及 `run.json` 的 `resume` 段。`scripts/train_progress.py` 现在
+给每个 checkpoint 标 `OK` / `INCOMPLETE:...`，并单独印 `resume from`（只取完整者）；两份
+必需文件清单由测试钉住一致。测试 **503 passed**（新增 26），改动文件 ruff 干净。
+
+**门禁端到端验证**：`shingan train lora --help` 含 `--resume-from-checkpoint`；拿半写入的
+`checkpoint-300` 跑真实命令，**6.3 s / rc 1** 被拒且点名 5 个缺失文件（没加载 28 GB
+权重）；真实恢复点 `checkpoint-250` 由纯函数返回 `STEP 250`。
+
+**ComfyUI**：按用户要求 terminate（先 `POST /free` 返回 200，再 `taskkill /PID 9088 /F`
+SUCCESS）。复查 `netstat` 8188 只剩 `TIME_WAIT`（PID 0）、无 `python.exe` 进程、GPU
+`876 MiB / 40 W / 8%` —— 已终止且**没有被自动拉起**（呼应 §46.3 的「计划任务未验证」：
+至少这次没有守护重启）。这一步也是 §27.6 悬置的对照实验：释放显存后步时是否回到
+~25 s / ~500 W，见本节末尾的恢复后实测。
+
+**恢复命令**（新日志，后台）：
+
+```
+./.venv/Scripts/python.exe -u -m shingan train lora \
+    --train-config configs/train/qlora_qwen3_14b_seq4096.yaml \
+    --train-file data/processed/sft_stage2_wide_seq4096/train.jsonl \
+    --eval-file data/processed/sft_stage2_wide_seq4096/valid.jsonl \
+    --output-dir artifacts/lora-wide-seq4096 \
+    --resume-from-checkpoint artifacts/lora-wide-seq4096/checkpoint-250 \
+    --verbose > lora_train_wide_seq4096_resume.log 2>&1
+```
+
+从 250 恢复到 457 **重跑 207 步**（251–300 那 50 步被丢弃并重新计算）；`run.json` 会记
+`resume.from_checkpoint / at_step`。**F1 仍未回答**：训完才走 `eval lora --mode both`
+→ `compare_eval_reports.py` 先判可比性。

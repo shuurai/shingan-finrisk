@@ -28,6 +28,14 @@ The dataset schema and the label definitions are versioned separately via the
   corpus's SHA-256, the corpus/overlay budget agreement, the 457-step / 9-checkpoint run
   shape and `assert_run_is_resumable`, and `SFTConfig` argument compatibility -- all on CPU
   before any weights are loaded.
+- `--resume-from-checkpoint` on `shingan train lora`, plus a pre-weight
+  `assert_checkpoint_is_complete()` gate. On 2026-11-24 the 4096 wide-pool run was stopped
+  at 300/457 while writing `checkpoint-300`; that directory held only `README.md`. A
+  "newest checkpoint" resume would have picked it and failed after loading 28 GB of
+  weights. The gate names every missing file, `train_progress.py` labels each checkpoint
+  OK/INCOMPLETE and prints `resume from` (complete ones only), and `run.json` records the
+  resume point. 26 new tests (incl. per-file mutation tests), 503 passed total
+  (docs/09 section 27.7).
 
 
 ### Fixed

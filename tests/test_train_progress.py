@@ -139,18 +139,53 @@ def test_stale_log_is_stalled_even_with_progress():
 def test_checkpoints_read_trainer_state(tmp_path: Path):
     ckpt = tmp_path / "checkpoint-250"
     ckpt.mkdir()
+    for name in tp.REQUIRED_CHECKPOINT_FILES:
+        (ckpt / name).write_text("x", encoding="utf-8")
     (ckpt / "trainer_state.json").write_text(json.dumps({"global_step": 250}), encoding="utf-8")
-    (tmp_path / "checkpoint-300").mkdir()  # valid name, missing state file
+    (tmp_path / "checkpoint-300").mkdir()  # valid name, half-written save
+    (tmp_path / "checkpoint-300" / "README.md").write_text("card", encoding="utf-8")
     (tmp_path / "checkpoint-bad").mkdir()  # invalid name, must be ignored
     found = tp.checkpoints(tmp_path)
     assert len(found) == 2
     assert found[0]["name"] == "checkpoint-250"
     assert found[0]["global_step"] == 250
+    assert found[0]["complete"] is True
     assert found[1]["name"] == "checkpoint-300"
     assert found[1]["global_step"] is None
+    assert found[1]["complete"] is False
+    assert "adapter_model.safetensors" in found[1]["missing"]
 
 
 def test_cli_missing_log_exits_2(tmp_path: Path, capsys):
     rc = tp.main(["--log", str(tmp_path / "nope.log")])
     assert rc == 2
     assert "log not found" in capsys.readouterr().err
+
+
+def test_json_report_names_only_complete_checkpoints(tmp_path: Path, capsys):
+    """A later but half-written checkpoint must not be chosen as the resume point."""
+    out = tmp_path / "artifacts"
+    out.mkdir()
+    complete = out / "checkpoint-250"
+    complete.mkdir()
+    for name in tp.REQUIRED_CHECKPOINT_FILES:
+        (complete / name).write_text("x", encoding="utf-8")
+    (complete / "trainer_state.json").write_text(
+        json.dumps({"global_step": 250}), encoding="utf-8"
+    )
+    (out / "checkpoint-300").mkdir()  # half-written, later step, must NOT win
+    log = tmp_path / "train.log"
+    log.write_text(make_log([24.5] * 3, total=457), encoding="utf-8")
+
+    rc = tp.main(["--log", str(log), "--out-dir", str(out), "--json"])
+    payload = json.loads(capsys.readouterr().out)
+
+    assert rc == 0
+    assert payload["resume_from"] == "checkpoint-250"
+
+
+def test_progress_required_files_match_the_package_constant():
+    """The script and the training gate must agree on what a checkpoint needs."""
+    from shingan.models.lora import CHECKPOINT_REQUIRED_FILES
+
+    assert tuple(tp.REQUIRED_CHECKPOINT_FILES) == CHECKPOINT_REQUIRED_FILES

@@ -371,6 +371,81 @@ class UnresumableRun(RuntimeError):
     """
 
 
+class IncompleteCheckpoint(RuntimeError):
+    '''A checkpoint directory exists but cannot be resumed from.
+
+    On 2026-11-24 the wide-pool retrain stopped at step 300 of 457 while the trainer
+    was writing checkpoint-300: that directory held only README.md. A resume that
+    picks "the newest checkpoint" would have picked it and failed after loading 28 GB
+    of weights -- or silently restarted from zero. Existence is not completeness, so
+    both are checked before any weight is loaded.
+    '''
+
+
+#: Files a resume actually needs. trainer_state.json fixes the step to resume at; the
+#: other four are what the trainer loads back. A half-written save is refused by naming
+#: exactly which of these are missing, rather than by a generic "not found".
+CHECKPOINT_REQUIRED_FILES = (
+    "adapter_model.safetensors",
+    "optimizer.pt",
+    "scheduler.pt",
+    "rng_state.pth",
+    "trainer_state.json",
+)
+
+
+def assert_checkpoint_is_complete(path: Path | str) -> int:
+    '''Validate a checkpoint directory and return its global_step.
+
+    Pure and dependency-free: called before the model is loaded, so a bad resume
+    point costs milliseconds instead of another 28 GB download. Refusing is the
+    point -- a half-written checkpoint is not a resume point.
+
+    Raises:
+        IncompleteCheckpoint: If the directory is missing, a required file is
+            missing or empty, or trainer_state.json has no positive integer
+            global_step.
+    '''
+    directory = Path(path)
+    if not directory.is_dir():
+        raise IncompleteCheckpoint(f"resume checkpoint is not a directory: {directory}")
+    missing = [
+        name
+        for name in CHECKPOINT_REQUIRED_FILES
+        if not (directory / name).is_file() or (directory / name).stat().st_size == 0
+    ]
+    if missing:
+        raise IncompleteCheckpoint(
+            f"{directory.name} is a half-written checkpoint, not a resume point; "
+            f"missing or empty: {', '.join(missing)}. Choose the newest complete "
+            "checkpoint instead (check each one before trusting its number)."
+        )
+    try:
+        state = json.loads((directory / "trainer_state.json").read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as exc:
+        raise IncompleteCheckpoint(
+            f"{directory.name} has an unreadable trainer_state.json: {exc}"
+        ) from exc
+    step = state.get("global_step")
+    if not isinstance(step, int) or isinstance(step, bool) or step <= 0:
+        raise IncompleteCheckpoint(
+            f"{directory.name} trainer_state.json has no positive integer global_step "
+            f"(got {step!r}); cannot tell which step to resume from."
+        )
+    return step
+
+
+def resume_train_kwargs(checkpoint: Path | None) -> dict[str, str]:
+    '''Build the keyword arguments for trainer.train.
+
+    A fresh run must call train() with no keyword at all; passing
+    resume_from_checkpoint=None is not guaranteed to be the same path in every
+    trainer version. Keeping this a pure function makes the branch testable
+    without a GPU.
+    '''
+    return {} if checkpoint is None else {"resume_from_checkpoint": str(checkpoint)}
+
+
 def library_versions(*names: str) -> dict[str, str]:
     """Installed distribution versions for ``names``, without importing them.
 
@@ -678,6 +753,10 @@ class LoraRunResult:
     #: synthetic-versus-real question is the same as not reproducible.
     train_file: Path | None = None
     eval_file: Path | None = None
+    #: Set only when this process picked up an earlier one. Recorded in ``run.json``
+    #: so a resumed adapter is not mistaken for a run that saw every example once.
+    resume_from_checkpoint: str | None = None
+    resumed_at_step: int | None = None
 
 
 def train_lora(
@@ -688,6 +767,7 @@ def train_lora(
     output_dir: Path | str | None = None,
     paths: Any = None,
     seed: int | None = None,
+    resume_from_checkpoint: Path | str | None = None,
 ) -> LoraRunResult:
     """QLoRA fine-tune the text track.
 
@@ -703,6 +783,10 @@ def train_lora(
             ``output_dir`` against the project root.
         seed: Overrides ``project.seed``. Recorded in ``run.json`` so a run is
             reproducible from its own artifact.
+        resume_from_checkpoint: A **complete** checkpoint directory to continue
+            from. Validated by :func:`assert_checkpoint_is_complete` before any
+            weight is loaded; a half-written save is refused rather than retried.
+            ``None`` starts a fresh run.
 
     Returns:
         The :class:`LoraRunResult`.
@@ -780,6 +864,17 @@ def train_lora(
     # be resumed is a run that gets repeated in full, and this machine has already
     # spent 157 hours on one that left nothing to resume from.
     assert_run_is_resumable(config, len(train_dataset))
+    resume_checkpoint: Path | None = None
+    resumed_at_step: int | None = None
+    if resume_from_checkpoint is not None:
+        resume_checkpoint = Path(resume_from_checkpoint)
+        # Cheap and before the weights: a directory that exists but was never
+        # finished is not a resume point. See IncompleteCheckpoint.
+        resumed_at_step = assert_checkpoint_is_complete(resume_checkpoint)
+        warnings.append(
+            f"resumed from {resume_checkpoint.name} at global_step {resumed_at_step}; "
+            "steps completed after that checkpoint by an earlier process were recomputed."
+        )
     training_arguments = SFTConfig(**trainer_arguments)
 
     torch.manual_seed(resolved_seed)
@@ -839,7 +934,7 @@ def train_lora(
         eval_dataset=eval_dataset,
         processing_class=tokenizer,
     )
-    trainer.train()
+    trainer.train(**resume_train_kwargs(resume_checkpoint))
     trainer.save_model(str(destination / "adapter"))
     tokenizer.save_pretrained(str(destination / "adapter"))
 
@@ -861,6 +956,8 @@ def train_lora(
         trainer_arguments=trainer_arguments,
         train_file=source,
         eval_file=evaluation,
+        resume_from_checkpoint=str(resume_checkpoint) if resume_checkpoint else None,
+        resumed_at_step=resumed_at_step,
     )
     result.run_json = _write_run_json(result, config, resolved_seed)
     logger.info("LoRA run finished; adapter at %s", result.adapter_dir)
@@ -871,10 +968,7 @@ def _resolve_output_dir(
     config: LoraConfig, output_dir: Path | str | None, paths: Any
 ) -> Path:
     """Resolve where a run writes, anchoring a relative path at the project root."""
-    if output_dir is not None:
-        candidate = Path(output_dir)
-    else:
-        candidate = Path(config.output_dir)
+    candidate = Path(output_dir) if output_dir is not None else Path(config.output_dir)
     if candidate.is_absolute():
         return candidate
     root = getattr(paths, "root", None)
@@ -898,6 +992,10 @@ def _write_run_json(result: LoraRunResult, config: LoraConfig, seed: int) -> Pat
         "environment": describe_train_environment(),
         "config": config.model_dump(mode="json"),
         "trainer_arguments": result.trainer_arguments,
+        "resume": {
+            "from_checkpoint": result.resume_from_checkpoint,
+            "at_step": result.resumed_at_step,
+        },
         "packing": False,
         # What the run trained on, hashed: the difference between "this adapter was
         # trained on SEC filings" being checkable and being a sentence in a card.
@@ -914,14 +1012,17 @@ def _write_run_json(result: LoraRunResult, config: LoraConfig, seed: int) -> Pat
 
 
 __all__ = [
+    "CHECKPOINT_REQUIRED_FILES",
     "INSTALL_HINT",
     "OPTIONAL_MODULES",
     "PERMITTED_TRAIN_SPLITS",
     "REQUIRED_MODULES",
+    "IncompleteCheckpoint",
     "LoraLeakageError",
     "LoraRunResult",
     "MissingTrainDependencies",
     "TrainingStackMismatch",
+    "assert_checkpoint_is_complete",
     "assert_no_test_rows",
     "assert_packing_disabled",
     "assert_trainer_arguments_supported",
@@ -934,6 +1035,7 @@ __all__ = [
     "library_versions",
     "missing_required_modules",
     "resolve_warmup_steps",
+    "resume_train_kwargs",
     "total_optimizer_steps",
     "train_lora",
 ]

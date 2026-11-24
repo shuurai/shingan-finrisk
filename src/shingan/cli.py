@@ -813,6 +813,13 @@ def train_lora_command(
         typer.Option("--output-dir", help="Where checkpoints and run.json are written."),
     ] = None,
     seed: Annotated[int | None, typer.Option("--seed", help="Override project.seed.")] = None,
+    resume_from_checkpoint: Annotated[
+        Path | None,
+        typer.Option(
+            "--resume-from-checkpoint",
+            help="Continue from a COMPLETE checkpoint directory (half-written saves are refused).",
+        ),
+    ] = None,
     verbose: VerboseOpt = False,
 ) -> None:
     """QLoRA fine-tune the text track. Needs the `train` extra and a CUDA device.
@@ -832,6 +839,7 @@ def train_lora_command(
 
     from shingan.models.lora import (
         INSTALL_HINT,
+        IncompleteCheckpoint,
         LoraLeakageError,
         MissingTrainDependencies,
         TrainingStackMismatch,
@@ -861,6 +869,7 @@ def train_lora_command(
             output_dir=output_dir,
             paths=paths,
             seed=seed if seed is not None else project.project.seed,
+            resume_from_checkpoint=resume_from_checkpoint,
         )
     except MissingTrainDependencies:
         _fail("the training stack is not installed", hint=INSTALL_HINT)
@@ -874,11 +883,19 @@ def train_lora_command(
         # The message names the run length, the strategy in force and both ways to fix it,
         # which is why there is no hint here either.
         _fail(str(exc))
+    except IncompleteCheckpoint as exc:
+        # Same reason: the message names the directory and the missing files.
+        _fail(str(exc))
 
     table = Table(title="LoRA run", title_justify="left")
     table.add_column("key")
     table.add_column("value")
     table.add_row("output dir", str(result.output_dir))
+    if result.resume_from_checkpoint:
+        table.add_row(
+            "resumed from",
+            f"{result.resume_from_checkpoint} @ step {result.resumed_at_step}",
+        )
     table.add_row("base model", result.base_model)
     table.add_row("train examples", str(result.n_train_examples))
     table.add_row("eval examples", str(result.n_eval_examples))

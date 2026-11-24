@@ -163,6 +163,18 @@ def summarize(
     }
 
 
+# Keep in sync with shingan.models.lora.CHECKPOINT_REQUIRED_FILES; the equality
+# is pinned by a test so a drift is caught instead of silently mislabelling a
+# half-written save as resumable.
+REQUIRED_CHECKPOINT_FILES = (
+    "adapter_model.safetensors",
+    "optimizer.pt",
+    "scheduler.pt",
+    "rng_state.pth",
+    "trainer_state.json",
+)
+
+
 def checkpoints(out_dir: Path) -> list[dict]:
     if not out_dir.is_dir():
         return []
@@ -175,11 +187,18 @@ def checkpoints(out_dir: Path) -> list[dict]:
         if state_path.is_file():
             with suppress(json.JSONDecodeError, OSError):
                 global_step = json.loads(state_path.read_text(encoding="utf-8")).get("global_step")
+        missing = [
+            name
+            for name in REQUIRED_CHECKPOINT_FILES
+            if not (child / name).is_file() or (child / name).stat().st_size == 0
+        ]
         found.append(
             {
                 "name": child.name,
                 "global_step": global_step,
                 "mtime": time.strftime("%H:%M:%S", time.localtime(child.stat().st_mtime)),
+                "complete": not missing and isinstance(global_step, int) and global_step > 0,
+                "missing": missing,
             }
         )
     return found
@@ -242,7 +261,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     cpts = checkpoints(args.out_dir)
     gpu = gpu_snapshot() if args.gpu else None
-    payload = {"summary": summary, "checkpoints": cpts, "gpu": gpu}
+    resume_from = next((c["name"] for c in reversed(cpts) if c["complete"]), None)
+    payload = {"summary": summary, "checkpoints": cpts, "resume_from": resume_from, "gpu": gpu}
 
     if args.json:
         print(json.dumps(payload, indent=2, default=str))
@@ -273,7 +293,14 @@ def main(argv: list[str] | None = None) -> int:
             step = str(row.get("step") or "?")
             print(f"   step {step:>4}  loss {row.get('loss'):>6}  grad_norm {row.get('grad_norm'):>8}"
                   f"  lr {row.get('learning_rate')}  epoch {row.get('epoch')}")
-    print(f"checkpoints      : {', '.join(c['name'] + '@' + c['mtime'] for c in cpts) or 'NONE'}")
+    def describe(c: dict) -> str:
+        tag = "OK" if c["complete"] else "INCOMPLETE:" + (",".join(c["missing"]) or "no global_step")
+        return f"{c['name']}@{c['mtime']} [{tag}]"
+
+    complete = [c for c in cpts if c["complete"]]
+    print(f"checkpoints      : {', '.join(describe(c) for c in cpts) or 'NONE'}")
+    print(f"resume from      : {complete[-1]['name'] if complete else 'NONE (no complete checkpoint)'}"
+          "  <- only complete checkpoints are resume points")
     if gpu:
         print(f"GPU              : {gpu}")
     print("NOTE: a live log is not evidence of healthy training. Cross-check power draw:"
