@@ -29,7 +29,11 @@ from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
 
-PROGRESS_RE = re.compile(r"(\d+)/(\d+)\s*\[([^<]+)<([^,\]]+),\s*([\d.]+)s/it\]")
+# tqdm prints s/it for slow training steps and it/s while a resumed run is
+# skipping already-trained batches. Both are training bars; accept either.
+PROGRESS_RE = re.compile(
+    r"(\d+)/(\d+)\s*\[([^<]+)<([^,\]]+),\s*([\d.]+)(s/it|it/s)\]"
+)
 LOSS_RE = re.compile(r"\{'loss':\s*'[^']*'[^}]*\}")
 
 
@@ -51,17 +55,40 @@ class StepRecord:
     rate: float
 
 
-def parse_progress(text: str) -> list[StepRecord]:
-    """Return one record per step, keeping the last print of each step number."""
-    by_step: dict[int, StepRecord] = {}
+def parse_progress(text: str, expected_total: int | None = None) -> list[StepRecord]:
+    """Return one record per training step, keeping the last print of each step.
+
+    A resume log also holds other tqdm bars (tokenizing, truncating, and a short
+    internal bar with a different total). Those are not training steps. The
+    training bar is the one whose total matches ``expected_total``; when the
+    caller does not know it, use the total shared by most records. Without this
+    filter a 2026-11-24 resume log read as "2/443, 1.0 s/step, HEALTHY" instead
+    of "254/457, 23-43 s/step".
+    """
+    parsed: list[StepRecord] = []
     for match in PROGRESS_RE.finditer(text):
-        rec = StepRecord(
-            step=int(match.group(1)),
-            total=int(match.group(2)),
-            elapsed_s=parse_elapsed(match.group(3)),
-            rate=float(match.group(5)),
+        rate = float(match.group(5))
+        seconds_per_step = rate if match.group(6) == "s/it" else (1.0 / rate if rate else 0.0)
+        parsed.append(
+            StepRecord(
+                step=int(match.group(1)),
+                total=int(match.group(2)),
+                elapsed_s=parse_elapsed(match.group(3)),
+                rate=seconds_per_step,
+            )
         )
-        by_step[rec.step] = rec
+    if not parsed:
+        return []
+    if expected_total is None:
+        # The training bar is the one still being refreshed at the end of the log.
+        # "Loading weights" (443 shards) prints 124 times before training starts;
+        # a vote by count picks 443 and reports "443/443 COMPLETE". Prefer the
+        # last bar -- and let --expected-steps pin it when the caller knows it.
+        expected_total = parsed[-1].total
+    by_step: dict[int, StepRecord] = {}
+    for rec in parsed:
+        if rec.total == expected_total:
+            by_step[rec.step] = rec
     return [by_step[k] for k in sorted(by_step)]
 
 
@@ -140,6 +167,7 @@ def summarize(
 
     return {
         "verdict": verdict,
+        "is_resumed": bool(records) and records[0].step > 1,
         "last_step": last,
         "total_steps": total,
         "pct": 100.0 * last / total if total else None,
@@ -245,7 +273,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: log not found: {args.log}", file=sys.stderr)
         return 2
     text = args.log.read_text(encoding="utf-8", errors="replace")
-    records = parse_progress(text)
+    records = parse_progress(text, args.expected_steps)
     total = args.expected_steps or (records[-1].total if records else 0)
     losses = parse_losses(text, total)
     summary = summarize(
@@ -271,9 +299,15 @@ def main(argv: list[str] | None = None) -> int:
     print(f"=== TRAIN PROGRESS: {args.log} ===")
     print(f"log mtime        : {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(args.log.stat().st_mtime))}"
           f"  ({summary['log_age_s']:.0f}s ago, {args.log.stat().st_size:,} bytes)")
+    resumed = " [resumed run: elapsed is this process only]" if summary["is_resumed"] else ""
     print(f"progress         : {summary['last_step']}/{summary['total_steps']}"
-          f"  ({summary['pct']:.1f}%)  tqdm elapsed {fmt_duration(summary['elapsed_log'] or 0)}")
+          f"  ({summary['pct']:.1f}%)  tqdm elapsed {fmt_duration(summary['elapsed_log'] or 0)}{resumed}")
+    bar_totals = sorted({int(m) for m in re.findall(r"/(\d+)\s*\[", text)})
     print(f"VERDICT          : {summary['verdict']}")
+    if len(bar_totals) > 1 and args.expected_steps is None:
+        print(f"bars seen        : {', '.join(str(t) for t in bar_totals)}"
+              f" -> training bar inferred as {summary['total_steps']} (last refreshed);"
+              " pass --expected-steps to pin it")
     print(f"step timing      : last {summary['last_step_duration']:.1f}s"
           f" | avg(last 10) {summary['avg_recent10']:.1f}s"
           f" | avg(last 20) {summary['avg_recent20']:.1f}s"
@@ -305,6 +339,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"GPU              : {gpu}")
     print("NOTE: a live log is not evidence of healthy training. Cross-check power draw:"
           " normal ~500 W / 26 GiB; paging ~140 W / 32 GiB at 100% util.")
+    if summary["is_resumed"]:
+        print("NOTE: a resumed run restarts tqdm's clock; step numbers are global but"
+              " elapsed counts only this process.")
     return 0
 
 

@@ -2083,3 +2083,27 @@ SUCCESS）。复查 `netstat` 8188 只剩 `TIME_WAIT`（PID 0）、无 `python.e
 从 250 恢复到 457 **重跑 207 步**（251–300 那 50 步被丢弃并重新计算）；`run.json` 会记
 `resume.from_checkpoint / at_step`。**F1 仍未回答**：训完才走 `eval lora --mode both`
 → `compare_eval_reports.py` 先判可比性。
+
+**恢复后实测**（21:34:54，`--expected-steps 457`）：`261/457`（57.1%），本次进程 tqdm
+累计 `5m04s`；最近 10 步均值 **27.4 s / 步**（基线 24.5 s），`0/10` 步超 60 s，判
+`HEALTHY`；GPU `97% / 32,067 MiB / 507 W`，ETA 约 **1h30m**（约 22:35 完成）。重跑出的
+step 260 loss `0.7326` / token acc `0.8301` 与中断前日志的 `0.7327` / `0.83` 几乎一致
+—— 优化器、scheduler、RNG 状态确实从 `checkpoint-250` 恢复，不是从头重训。
+
+**§27.6 的根因对照（谨慎解读）**：终止 ComfyUI 后功耗从 `129–329 W` 回到 `~505–518 W`，
+步时从最近 20 步 `81.4 s` 回到 `27.4 s`，形态与「显存争用 / WDDM 换页」一致；但显存读数
+仍是 `32,067 MiB`（几乎撑满），且恢复后重算的是 251–300 这段、批次与中断前不同，
+**这不是同批次 A/B**，不能据此断言 ComfyUI 是唯一原因、也不能说长批次问题已消失。
+能写的只有：这次恢复运行在 ~500 W 下以接近基线的速度推进。
+
+**进度脚本的两个报告缺陷（同一轮修掉）**：恢复日志混有 `Loading weights`（443 个权重
+分片，打印 124 次）与 dataset 预处理条，且训练条在跳过 batch 阶段用 `it/s`、训练阶段用
+`s/it`。第一版正则只认 `s/it`，把加载条读成 `2/443 / 1.0 s/步 / HEALTHY`；改成同时接受
+两种单位后，按出现次数取 total 又选中 443，读成 `443/443 COMPLETE`。最终判据是
+**取日志末尾仍在刷新的那条 bar**，并支持 `--expected-steps 457` 显式钉住、混合 total 时
+打印 `bars seen` 提示、恢复运行标注「elapsed 只算本进程」。16 个测试通过（含两次误读的
+mutation test）。复核命令务必带 `--expected-steps 457`：
+
+```
+./.venv/Scripts/python.exe scripts/train_progress.py     --log lora_train_wide_seq4096_resume.log     --out-dir artifacts/lora-wide-seq4096     --baseline-s-per-step 24.5 --expected-steps 457 --tail 8 --gpu
+```

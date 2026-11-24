@@ -189,3 +189,69 @@ def test_progress_required_files_match_the_package_constant():
     from shingan.models.lora import CHECKPOINT_REQUIRED_FILES
 
     assert tuple(tp.REQUIRED_CHECKPOINT_FILES) == CHECKPOINT_REQUIRED_FILES
+
+
+def test_resume_log_ignores_other_bars_and_accepts_it_per_s():
+    """The real 2026-11-24 resume log: a 443-total tqdm bar and it/s training rows.
+
+    Before the total filter this read as "2/443, 1.0 s/step, HEALTHY, ETA 7m" --
+    a report that is worse than no report because it looks confident.
+    """
+    text = (
+        "Tokenizing eval dataset: 100%|x| 1833/1833 [00:02<00:00, 632.52 examples/s]\n"
+        "  1/443 [00:01<08:53,  1.21s/it]\n"
+        "  2/443 [00:02<09:17,  1.26s/it]\n"
+        "  0/457 [00:00<?, ?it/s]\n"
+        " 55%|x| 251/457 [00:30<00:25,  8.13it/s]\n"
+        " 55%|x| 252/457 [01:13<01:14,  2.74it/s]\n"
+        " 55%|x| 253/457 [01:39<01:55,  1.76it/s]\n"
+        " 56%|x| 254/457 [02:02<02:46,  1.22it/s]\n"
+    )
+
+    records = tp.parse_progress(text)
+
+    assert [r.step for r in records] == [251, 252, 253, 254]
+    assert all(r.total == 457 for r in records)
+    assert tp.step_durations(records) == [(252, 43.0), (253, 26.0), (254, 23.0)]
+
+
+def test_expected_total_selects_the_training_bar():
+    """Mutation pin: the total filter is what keeps the 443 bar out."""
+    text = (
+        "  1/443 [00:01<08:53,  1.21s/it]\n"
+        " 55%|x| 251/457 [00:30<00:25,  8.13it/s]\n"
+    )
+
+    assert [r.step for r in tp.parse_progress(text, expected_total=457)] == [251]
+    assert [r.step for r in tp.parse_progress(text, expected_total=443)] == [1]
+
+
+def test_a_resumed_run_is_marked_as_such():
+    records = tp.parse_progress(
+        " 55%|x| 251/457 [00:30<00:25,  8.13it/s]\n"
+        " 55%|x| 252/457 [01:13<01:14,  2.74it/s]\n"
+    )
+
+    out = tp.summarize(
+        records, [], expected_steps=457, baseline=24.5, stall_threshold=60,
+        stale_after_s=300, log_mtime=time.time(),
+    )
+
+    assert out["is_resumed"] is True
+    assert out["last_step"] == 252
+    assert out["total_steps"] == 457
+    assert out["pct"] > 50
+
+
+def test_default_total_is_the_last_bar_not_the_most_frequent():
+    """Mutation pin: "Loading weights" prints 124 times, training prints once."""
+    text = (
+        "Loading weights:  1/443 [00:01<08:53,  1.21s/it]\n" * 20
+        + " 55%|x| 251/457 [00:30<00:25,  8.13it/s]\n"
+        + " 55%|x| 252/457 [01:13<01:14,  2.74it/s]\n"
+    )
+
+    records = tp.parse_progress(text)
+
+    assert [r.step for r in records] == [251, 252]
+    assert all(r.total == 457 for r in records)

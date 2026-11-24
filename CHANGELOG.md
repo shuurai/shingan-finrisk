@@ -39,6 +39,12 @@ The dataset schema and the label definitions are versioned separately via the
 
 
 ### Fixed
+- `train_progress.py` no longer mistakes "Loading weights" (443 shards, printed 124
+  times) for the training bar on a resumed run, and accepts tqdm's `it/s` rate while
+  batches are skipped. Two wrong readings were caught and pinned by mutation tests:
+  "2/443, 1.0 s/step, HEALTHY" and "443/443 COMPLETE". The checker now keeps the
+  last-refreshed bar, honours `--expected-steps 457`, prints a `bars seen` caveat for
+  mixed totals and marks resumed runs (whose elapsed clock restarts). 16 tests pass.
 - Retracted the 2026-10-14 "driver/machine changed" hypothesis about the 6.5-day QLoRA
   run (docs/09 section 25.5). The machine, driver and training stack never changed: a
   2026-11-24 control probe on the 5,982-character-budget corpus finished 6/6 steps at

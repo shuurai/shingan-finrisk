@@ -233,6 +233,14 @@ therefore checks the five files a resume needs, reports each one as `OK` or
 `INCOMPLETE:<missing files>`, and prints a separate `resume from` line that only ever
 names a complete checkpoint. The two required-file lists are pinned equal by a test.
 
+A resumed log mixes several tqdm bars: "Loading weights" (443 shards, printed 124
+times before training), dataset preparation (7307/1833 rows) and the training bar
+(`N/457`, which switches from `it/s` while skipping already-trained batches to `s/it`
+while training). `parse_progress` keeps the bar still being refreshed at the end of the
+log and accepts both rate units. Pass `--expected-steps 457` to pin the total
+explicitly; without it the report prints a `bars seen` caveat. A resumed run is
+labelled as such because tqdm's clock restarts while the step numbers stay global.
+
 Resume a stopped run with a **complete** checkpoint (a half-written one is refused before
 any weight is loaded):
 
