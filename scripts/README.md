@@ -202,3 +202,27 @@ the Markdown is a rendering of it.
 
 Anything the report could not evaluate reads as `not evaluated` or `undefined` with a
 reason, never as a blank cell. A blank cell reads as a pass, so the report never leaves one.
+
+## `train_progress.py`: is the long run actually healthy?
+
+A live tqdm bar is not evidence of healthy training: the 2026-10-01 run printed updates
+for 6.5 days while thrashing at ~140 W with an empty output directory (docs/09 section 25).
+This check reads the log, the checkpoints and (optionally) `nvidia-smi`, then prints one
+verdict: `COMPLETE`, `HEALTHY`, `DEGRADED (paging-like stalls)` or `STALLED`.
+
+```powershell
+.venv\Scripts\python.exe scripts\train_progress.py `
+    --log lora_train_wide_seq4096.log `
+    --out-dir artifacts/lora-wide-seq4096 `
+    --baseline-s-per-step 24.5 --tail 8 --gpu
+```
+
+Per-step timing is the **difference between cumulative tqdm elapsed values**, not the
+smoothed `s/it` the bar prints: a step that really took 169 s can be displayed as
+`69.22s/it`. Console loss rows omit `step`, so it is inferred as
+`round(epoch * total_steps)` and labelled as inferred. Two thresholds decide `DEGRADED`:
+`--degrade-factor` (default 1.5x the measured healthy baseline) and
+`--max-stall-fraction` (default 0.2 of steps above `--stall-threshold`, default 60 s).
+Both are pinned by mutation tests in `tests/test_train_progress.py`. The GPU snapshot is a
+cross-check, not the verdict: normal long runs draw ~500 W / 26 GiB, paging shows 100%
+util at ~140 W with ~32 GiB used.

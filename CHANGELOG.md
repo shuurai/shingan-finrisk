@@ -12,6 +12,13 @@ The dataset schema and the label definitions are versioned separately via the
 ## [Unreleased]
 
 ### Added
+- `scripts/train_progress.py` + 10 tests (incl. mutation tests): a CLI status check for a
+  long LoRA run. Per-step wall clock comes from tqdm elapsed deltas, not the smoothed
+  `s/it` the bar prints; loss-row steps are inferred from `epoch * total_steps` and marked
+  as inferred; checkpoints are read from `trainer_state.json`. Prints one of
+  `COMPLETE` / `HEALTHY` / `DEGRADED (paging-like stalls)` / `STALLED`. Used on 2026-11-24
+  to catch that the 4096-budget wide-pool retrain is alive but ~3.3x slower than its
+  start-up baseline (docs/09 section 27.6).
 - `configs/train/qlora_qwen3_14b_seq4096.yaml`: a 4096 / 5,982-character-budget training
   overlay for the wide pool, derived from the shipped 8192 overlay without editing it (the
   13,764-budget corpus's manifest names that file, so changing it would falsify a record).

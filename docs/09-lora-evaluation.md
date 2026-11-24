@@ -1991,3 +1991,46 @@ $ python -u -m shingan train lora \
   prompt-conditioned，必须与同信息量的 `structured_matched` 比，不能只比 `structured`。
 - 真正不带信号块的重训、以及 `eval run` 的 `--train-config` 开口，都还没做（§23.4、
   §26 仍是已知限制）。
+
+### 27.6 进度复核：跑得动，但速度退化（2026-11-24 16:45）
+
+复核命令（`scripts/train_progress.py`，见 `scripts/README.md`）：
+
+```
+./.venv/Scripts/python.exe scripts/train_progress.py \
+    --log lora_train_wide_seq4096.log \
+    --out-dir artifacts/lora-wide-seq4096 \
+    --baseline-s-per-step 24.5 --tail 8 --gpu
+```
+
+**实测**：`273/457`（59.7%），tqdm 累计 `5h45m30s`，日志 7 s 前仍在更新 → 进程活着；
+`checkpoint-150/200/250` 三份齐全（含 `optimizer.pt` / `trainer_state.json`），
+`save_steps: 50` 的可恢复门禁生效，不会再重演 §25 的零产物。loss `1.751`（step 10）
+→ `0.7413`（step 270），`mean_token_accuracy` `0.6395` → `0.8208`，学习率按 cosine 衰减，
+训练在学东西。
+
+**但 §27.5 的 3.5–4.5 h 估计作废**：单步耗时（tqdm 累计时间逐差，不是它打印的平滑
+`s/it`）从启动的 24–26 s 退化到最近 20 步均值 **81.4 s**、最近 10 步 **111.1 s**；
+`39/272` 步（14.3%）超过 60 s，最早 step 33（169 s），最坏 step 171（**669 s**）。
+同一时刻 GPU 为 `100% util / 31,863 MiB of 32,607 MiB`，两次采样功耗 `129 W → 329 W`
+（正常长跑约 508 W / 26.9 GiB，§26.1）。脚本判 `DEGRADED (paging-like stalls)`。
+按最近 20 步速率，剩余 184 步还要 **约 4h10m**，总时长约 **10 h**。
+
+**根因未定**：显存几乎撑满、功率与步时同步抖动，形态与 §26 的 WDDM 换页一致，但比
+13,764 预算那次轻得多（那次全程 2,000–3,240 s/步）。§27.5 写的「仍留 5.6 GiB 余量」
+是启动头几步的读数，不代表全量 7,307 行里最长批次的峰值；探针 32 行切片只测到
+21,629 MiB（§27.3），没有覆盖它。ComfyUI 仍在运行（PID 8648），其 `/system_stats`
+自报 29.4 GiB free，与 nvidia-smi 的全局 31.1 GiB used 不一致——Windows WDDM 下
+进程视角不可靠，**不能据此把原因归给 ComfyUI，也不能排除它**。
+
+**下一步**（本次未动训练进程、未打分、未调 `/free`）：先看它能否自己跑完；若用户此时
+不用绘图，可走项目约定的释放路径（`/free`，卸载模型而非杀进程）再复测步时：
+
+```
+curl -X POST http://127.0.0.1:8188/free -H "Content-Type: application/json" \
+     -d "{\"unload_models\": true, \"free_memory\": true}"
+```
+
+复测命令同上 `train_progress.py`；若平均步时回落到 ~25 s 且功率回到 ~500 W，说明是显存
+争用；否则是长批次自身越界，需更窄语料或更大显存机器。**F1 仍未回答**：模型没训完
+就没有打分，也不该拿中途 checkpoint 当结论。
