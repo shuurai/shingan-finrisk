@@ -291,3 +291,16 @@ corpus budget `5,982` agrees at `max_seq_length 4096`, `3521` scored rows / `202
 positives, and every figure matches the pre-training dry-run. This verifies the
 promoted layout is scorable at the same inputs; it loads no model, so adapter output
 quality remains unmeasured.
+
+### Full 4-bit `--mode both` scoring (docs/09 section 27.9)
+
+An 8-row smoke (`--limit 8 --no-thinking`, default 4-bit) ran before the full run.
+It loads the promoted `adapter/` on the 4-bit NF4 base; the LoRA arm parses 8/8 and
+the zero_shot arm 4/8 (every failure is 512-token JSON truncation, not malformed
+model logic). Measured `4.34 s/row/arm` at `batch_size 4` / `max_new_tokens 512` =>
+about 9 h for 3521 rows x 2 arms, not the ~4 days estimated from a bf16 / bs=2 /
+768-token historical run. The full command omits `--limit` (otherwise the baseline
+rows are skipped and `differences` is empty, so F1 cannot be answered) and passes
+`--load-in-4bit` explicitly even though it is the config default. F1 lives inside
+the artifact's `differences` as same-process paired deltas such as
+`lora - structured_matched`; no cross-artifact comparison is needed to answer it.

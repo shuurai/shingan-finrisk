@@ -12,6 +12,15 @@ The dataset schema and the label definitions are versioned separately via the
 ## [Unreleased]
 
 ### Added
+- Full 4-bit `eval lora --mode both` scoring launched after an 8-row smoke measured
+  real throughput (`4.34 s/row/arm` at `batch_size 4`, `max_new_tokens 512`,
+  `--no-thinking`), replacing a ~4-day estimate that came from extrapolating a
+  bf16 / bs=2 / 768-token historical run. The smoke also established what the §27.8
+  dry-run could not (`no model loaded`): the promoted `adapter/` loads on the 4-bit
+  NF4 base and the LoRA arm parses 8/8 (zero_shot arm 4/8, every failure a 512-token
+  JSON truncation). The full run omits `--limit` so baselines are fitted and
+  `differences` carry the F1 answer; `--load-in-4bit` is passed explicitly even though
+  it is the config default, so the recorded precision is unambiguous (docs/09 §27.9).
 - `scripts/finalize_lora_run.py` + 27 tests (incl. mutation tests): promote a finished checkpoint into the `adapter/` + `run.json` layout when the trainer reached 100% but died before `save_model()` wrote them. Copy-only (no delete, move, or overwrite of a differing file), SHA-256 verifies every copied file, and refuses an intermediate checkpoint, a crashed log, a mismatched base model or an empty `log_history`. The reconstructed `run.json` carries a `finalization` block naming which fields were measured/derived and which were **not measured** (`warnings`, `environment` stay `None` rather than an empty list or a fresh GPU reading). Used on 2026-11-25 after the host's bulk-delete guard interrupted the trainer's checkpoint rotation at 457/457 (docs/09 section 27.8). A post-finalize `eval lora --dry-run` then ran to completion (exit 0): the rebuilt prompts are 9140/9140 byte-identical on both user and system turns, the corpus budget agrees at 5,982/4096, and every number matches the pre-training dry-run — promoting the checkpoint did not change the scoring inputs. The dry-run loads no model, so it does not establish that the adapter produces parseable output.
 - `scripts/train_progress.py` + 10 tests (incl. mutation tests): a CLI status check for a
   long LoRA run. Per-step wall clock comes from tqdm elapsed deltas, not the smoothed

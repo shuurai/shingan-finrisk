@@ -2205,3 +2205,52 @@ GPU/VRAM 已不可复现；重测的是收尾时空闲的卡，记下来等于�
 的 checkpoint 轮转删除（累计 55 > 50）。长跑若设 `save_total_limit`，收尾可能被拦，
 且 `run.json` 不会写出。判断训练是否完成要看 `trainer_state.json` 与日志末条，
 **不能只看进程退出码**。
+
+### 27.9 全量 4-bit `--mode both` 打分：先 smoke 实测吞吐，再起全量（2026-11-25 11:18）
+
+**为什么先 smoke**：§27.8 的 dry-run 明确 `no model loaded` —— 它证明了「打分输入
+== 训练输入」，但没证明补齐的 `adapter/` 能在 4-bit 基座上加载、也没证明两臂会产出
+可解析 JSON。历史上这里翻过车（82% 解析失败、恒定输出 0.0）。全量是 3521 行 ×
+2 臂的长时 GPU 测量，启动前必须实测吞吐。
+
+**Smoke**（`eval lora --mode both --limit 8 --no-thinking`，默认 4-bit，
+`_smoke_wide_both/`，exit 0）：
+
+| 项 | 实测 |
+|---|---|
+| 精度 | `4-bit nf4 double-quantised, bfloat16 compute`，base `Qwen3-14B` 取自 adapter 目录 |
+| 生成 | greedy / temp 0 / `max_new_tokens 512` / `batch_size 4` / `thinking=false` |
+| zero_shot 臂 | 2 批 8 行 `19.9s` + `18.9s`；**parse 4/8 usable（failure 0.50）**，AUC/KS `not measured` |
+| lora 臂 | 2 批 8 行 `15.6s` + `15.0s`；**parse 8/8 usable（failure 0.00）** |
+| 吞吐 | `69.4s` / 16 次生成 = **4.34 s/行·臂** |
+
+解析失败全是 `not valid JSON: Expecting ',' delimiter`（输出在 512 token 处被截断），
+不是「模型不会」；且**只有基座臂**失败，适配器臂 0% —— 与「适配器学到格式」一致。
+8 行只命中 1 个正样本，AUC/KS 全 `not measured`，**不构成任何性能结论**（三值口径）。
+
+**旧 ETA 被推翻**：上一步按历史 bf16 / bs=2 / 768 token 的 `49 s/行·臂` 外推，
+得到 3521×2 臂 ≈ **95.8 h（4 天）**。Smoke 实测 4.34 s/行·臂 → 全量生成 ≈
+**8.49 h**，加约 0.7 h panel 重建与开销 ≈ **9.19 h**。差异来自 bs 4 vs 2、
+512 vs 768 token、以及 `--no-thinking` 预填空 think 块（避免 512 token 被 `<think>`
+吃光）—— 不是「4-bit 变快了」，是**拿错了历史配置外推**。4-bit 仍是 §13.9.1 那个
+解码慢的 substrate，只是本次生成预算短、批量大，没有撞上长解码黑洞。
+
+**全量**（用户明确要 proper 4-bit，不要 bf16 捷径）：
+
+```
+./.venv/Scripts/python.exe -u -m shingan eval lora --mode both --no-thinking --load-in-4bit \
+  --adapter artifacts/lora-wide-seq4096/adapter \
+  --data-config configs/data/stage2_wide.yaml \
+  --train-config configs/train/qlora_qwen3_14b_seq4096.yaml \
+  --sft-dir data/processed/sft_stage2_wide_seq4096 \
+  --out artifacts/lora-eval/full_wide_seq4096_4bit_both
+```
+
+去掉 `--limit`（否则按 §27.8 的逻辑**跳过基线拟合**，`differences` 为空，F1 答不出来）；
+显式 `--load-in-4bit` 让命令自证精度（配置默认已是 `True`）。11:17:58 日志通过
+`5,982 agrees / 4096 vs 4096` 预算门禁、开始加载真实数据表。断点按
+`n_rows/row_ids/prompt_digest/mode/quantization` 等指纹续跑，全量与 smoke 不串。
+
+**F1 的答案在产物内部**：全量 `differences` 自带 `lora − structured_matched`、
+`lora − zero_shot` 等配对差（同进程、同一 prompt 集），**不需要**跨 artifact 对比。
+`compare_eval_reports.py` 只用于与历史 `eval run` 产物对照时先判可比性。
