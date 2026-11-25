@@ -250,6 +250,8 @@ def build_prompt_contexts(
     config: ProjectConfig,
     label: str,
     budget_chars: int,
+    *,
+    pin_signals: bool = False,
 ) -> dict[int, PromptContext]:
     """One :class:`PromptContext` per panel row, truncated to the budget.
 
@@ -264,6 +266,8 @@ def build_prompt_contexts(
         label: Label the prompt is written for; recorded in the context so a parsed
             answer can be checked against it.
         budget_chars: Character budget for the context blocks.
+        pin_signals: Keep all declared signal lines instead of letting the
+            budget delete them; see :func:`shingan.prompts.truncate_context`.
 
     Returns:
         Mapping from panel position to :class:`PromptContext`.
@@ -289,7 +293,7 @@ def build_prompt_contexts(
             filings=[_filing_excerpt(item) for item in payload.get("filings", [])],
             news=[_news_item(item) for item in payload.get("news", [])],
         )
-        trimmed = truncate_context(context, budget_chars=budget_chars)
+        trimmed = truncate_context(context, budget_chars=budget_chars, pin_signals=pin_signals)
         dropped += int(trimmed.truncated)
         contexts[position] = trimmed
 
@@ -431,6 +435,7 @@ def sft_examples(
     include_news: bool = True,
     provenance: Mapping[str, Any] | None = None,
     train_config_path: Path | str | None = None,
+    pin_signals: bool = False,
 ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, Any]]:
     """Supervised fine-tuning records, per split, for every requested label.
 
@@ -483,7 +488,9 @@ def sft_examples(
     truncated = 0
 
     for label in wanted:
-        contexts = build_prompt_contexts(panel, build, config, label, budget)
+        contexts = build_prompt_contexts(
+            panel, build, config, label, budget, pin_signals=pin_signals
+        )
         horizon = config.labels.horizon_days(label)
         mask = panel[f"label_mask_{label}"].astype(bool).to_numpy()
         split_values = panel["split"].astype(str).to_numpy()
@@ -582,6 +589,14 @@ def sft_examples(
         "prompts_truncated": truncated,
         "max_seq_length": config.lora.max_seq_length,
         "character_budget": budget,
+        # Explicit prompt contract. The scoring command reads this from the
+        # corpus manifest and rebuilds prompts with the same setting, so the
+        # twelve declared signal lines cannot silently disappear on one side.
+        "prompt_contract": {
+            "pin_structured_signals": bool(pin_signals),
+            "declared_signal_columns": list(PROMPT_SIGNAL_COLUMNS),
+            "character_budget": budget,
+        },
         # Which file produced the two numbers above. `max_seq_length` is a training
         # setting that also governs this corpus, so it lives in the training overlay —
         # and until `data sft --train-config` existed, that overlay could not reach

@@ -366,8 +366,9 @@ populated; does the news source reach the panel's tickers and dates; and do trai
 and scoring prompts carry the same information. Each check is `measured` or
 `not_measured` and `ok` / `warn` / `block` / `not_measured` -- a missing input is
 never turned into a pass or a failure. Exit 0 means the report was written; with
-`--strict`, `BLOCK` is 1 and `NOT_MEASURED` is 2. The current wide-pool corpus
-scores `BLOCK` (4 hard defects / 5 warnings), so a retrain on it is ruled out by
+`--strict`, `BLOCK` is 1 and `NOT_MEASURED` is 2. The archived/v2 wide-pool corpus
+scores `BLOCK` (4 hard defects / 5 warnings); the v3
+pinned-contract corpus scores `BLOCK` (2 / 5), so a retrain on it is ruled out by
 the data, not by the model. See `artifacts/audit/data_fundamentals/data_fundamentals.md`
 and docs/09 section 27.12.
 
@@ -407,3 +408,40 @@ source; `--declared-columns` overrides it. Read-only, CPU-only, no weights.
 `prompt_has_discriminative_signals` is `None` when the evidence does not
 support a negative finding; the script deliberately does not claim the text has
 or lacks incremental signal. See docs/09 section 27.13.
+
+
+## `data sft --pin-signals` and the v3 acceptance chain
+
+The twelve declared `STRUCTURED_SIGNALS` columns used to be deletable under the
+5,982-character budget: 47.83% of training prompts lost the whole block while
+scoring declared all twelve. `--pin-signals` makes the block part of the prompt
+contract and writes `prompt_contract` into `manifest.json`; `eval lora` reads
+that same field via `CorpusScope`, so training and scoring rebuild prompts under
+one contract. The default is `--no-pin-signals` (byte-identical to history).
+
+```bash
+./.venv/Scripts/python.exe -u -m shingan data sft \
+    --data-config configs/data/stage2_wide.yaml \
+    --train-config configs/train/qlora_qwen3_14b_seq4096.yaml \
+    --pin-signals --out data/processed/sft_stage2_wide_seq4096_v3
+
+./.venv/Scripts/python.exe scripts/compare_sft_corpora.py \
+    --left data/processed/sft_stage2_wide_seq4096_v2 \
+    --right data/processed/sft_stage2_wide_seq4096_v3 \
+    --out-dir artifacts/audit/corpus_rebuild_v3
+./.venv/Scripts/python.exe scripts/audit_prompt_blocks.py \
+    --sft-dir data/processed/sft_stage2_wide_seq4096_v3 \
+    --out-dir artifacts/audit/prompt_blocks_v3
+./.venv/Scripts/python.exe scripts/audit_data_fundamentals.py \
+    --sft-dir data/processed/sft_stage2_wide_seq4096_v3 \
+    --out-dir artifacts/audit/data_fundamentals_v3 --strict
+./.venv/Scripts/python.exe -u -m shingan eval lora --dry-run \
+    --data-config configs/data/stage2_wide.yaml \
+    --train-config configs/train/qlora_qwen3_14b_seq4096.yaml \
+    --sft-dir data/processed/sft_stage2_wide_seq4096_v3
+```
+
+`compare_sft_corpora.py` now also reports user-turn and variable-block lengths
+(172 characters of fixed scaffolding are subtracted before comparing against the
+budget), per-file SHA-256 and the recorded `prompt_contract`. A corpus with no
+recorded contract stays `not measured`. See docs/09 sections 27.13 and 27.14.

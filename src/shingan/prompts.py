@@ -290,6 +290,7 @@ def truncate_context(
     *,
     budget_chars: int,
     hard_truncate: bool = True,
+    pin_signals: bool = False,
 ) -> PromptContext:
     """Shrink a context until its rendered prompt fits the budget.
 
@@ -300,7 +301,9 @@ def truncate_context(
        decision-relevant, and the earliest is the most likely to be duplicated.
     2. Drop the least informative filing section, by :data:`SECTION_PRIORITY`,
        breaking ties by length (a longer low-priority section costs more).
-    3. Drop structured-signal lines from the end of the mapping.
+    3. Drop structured-signal lines from the end of the mapping. Skipped when
+       ``pin_signals`` is True: the declared signal block is then part of the
+       prompt contract rather than a compressible region.
     4. If the prompt still overflows, truncate the remaining filing text.
        Only reached when a single kept section is larger than the whole budget.
 
@@ -312,6 +315,9 @@ def truncate_context(
         budget_chars: Character budget for everything except the fixed scaffolding.
         hard_truncate: When False, stop after step 3 and return whatever remains.
             Used to detect a genuinely over-long single document.
+        pin_signals: When True, keep every structured-signal line and absorb the
+            budget in the filing text instead. False (the default) reproduces the
+            historical behaviour byte for byte.
 
     Returns:
         A possibly-reduced :class:`PromptContext`.
@@ -351,7 +357,7 @@ def truncate_context(
                     f"dropped filing section {victim.section} from {victim.filed.isoformat()}"
                 )
                 continue
-        if signals:
+        if signals and not pin_signals:
             last_key = list(signals)[-1]
             del signals[last_key]
             drop_log.append(f"dropped signal {last_key}")
@@ -360,6 +366,9 @@ def truncate_context(
             excessive = rendered_chars() - budget_chars
             only = filings[0]
             keep = max(200, len(only.text) - excessive - 32)
+            if pin_signals and keep >= len(only.text):
+                # Pinned signals leave no further shrinkable region.
+                break
             logger.debug(
                 "hard-truncating %s from %d to %d chars", only.section, len(only.text), keep
             )

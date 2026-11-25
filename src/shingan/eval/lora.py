@@ -206,6 +206,8 @@ class CorpusScope:
     corpus_budget: int | None = None
     corpus_seq_length: int | None = None
     corpus_train_config: str | None = None
+    corpus_prompt_contract: dict[str, Any] | None = None
+    pin_signals: bool | None = None
 
     @property
     def agrees(self) -> bool | None:
@@ -213,6 +215,15 @@ class CorpusScope:
         if self.corpus_budget is None:
             return None
         return self.corpus_budget == self.run_budget
+
+    @property
+    def pin_signals_active(self) -> bool:
+        """Whether to pin signals when rebuilding prompts.
+
+        A corpus with no recorded contract is *not measured*; the historical default
+        (deletable signals) is used, and :meth:`describe` says so explicitly.
+        """
+        return self.pin_signals is True
 
     def describe(self) -> str:
         """One line for the console, stating what was compared and what it settled."""
@@ -229,6 +240,13 @@ class CorpusScope:
                 "below is the only check standing."
             )
         verdict = "agrees" if self.agrees else "**disagrees**"
+        contract_note = (
+            "; structured signals pinned (explicit prompt contract)"
+            if self.pin_signals is True
+            else "; structured signals deletable"
+            if self.pin_signals is False
+            else "; prompt contract not measured (default: deletable)"
+        )
         source = self.corpus_train_config or "not recorded"
         # Both sides are named with words when absent. An interpolated `None` reads as a
         # value — "max_seq_length None vs 8192" is a sentence about two numbers — and the
@@ -239,7 +257,7 @@ class CorpusScope:
         return (
             f"corpus scope: character budget {self.corpus_budget:,} (from {source}) "
             f"{verdict} with this run's {self.run_budget:,}"
-            f" (max_seq_length {corpus_length} vs {self.run_seq_length})"
+            f" (max_seq_length {corpus_length} vs {self.run_seq_length})" + contract_note
         )
 
     def as_dict(self) -> dict[str, Any]:
@@ -251,6 +269,8 @@ class CorpusScope:
             "corpus_budget": self.corpus_budget,
             "corpus_max_seq_length": self.corpus_seq_length,
             "corpus_train_config": self.corpus_train_config,
+            "corpus_prompt_contract": self.corpus_prompt_contract,
+            "pin_signals": self.pin_signals,
             "agrees": self.agrees,
         }
 
@@ -295,6 +315,11 @@ def corpus_scope(directory: Path, *, run_budget: int, run_seq_length: int) -> Co
     scope.corpus_budget = int(budget) if isinstance(budget, (int, float)) else None
     scope.corpus_seq_length = int(seq_length) if isinstance(seq_length, (int, float)) else None
     scope.corpus_train_config = str(train_config) if train_config else None
+    contract = payload.get("prompt_contract")
+    if isinstance(contract, Mapping):
+        scope.corpus_prompt_contract = dict(contract)
+        pinned = contract.get("pin_structured_signals")
+        scope.pin_signals = pinned if isinstance(pinned, bool) else None
     return scope
 
 
@@ -560,7 +585,9 @@ def document_refs(context: PromptContext) -> set[str]:
     refs: set[str] = set()
     for excerpt in context.filings:
         refs.add(_normalize_ref(f"{excerpt.doc_type} {excerpt.filed.isoformat()}"))
-        refs.add(_normalize_ref(f"{excerpt.doc_type} {excerpt.filed.isoformat()} {excerpt.section}"))
+        refs.add(
+            _normalize_ref(f"{excerpt.doc_type} {excerpt.filed.isoformat()} {excerpt.section}")
+        )
         refs.add(_normalize_ref(excerpt.source_ref))
     for item in context.news:
         if item.source:
@@ -633,8 +660,14 @@ def citation_summary(assessment: Any, context: PromptContext) -> dict[str, Any]:
         "unresolved": [...]}`` — the list capped at five entries, the counts exact.
     """
     if assessment is None or context is None:
-        return {"n_citations": 0, "n_resolved": 0, "n_unresolved": 0, "n_non_document": 0,
-                "unresolved": [], "not_audited": True}
+        return {
+            "n_citations": 0,
+            "n_resolved": 0,
+            "n_unresolved": 0,
+            "n_non_document": 0,
+            "unresolved": [],
+            "not_audited": True,
+        }
     refs = document_refs(context)
     spans = list(getattr(assessment, "evidence", None) or [])
     summary: dict[str, Any] = {

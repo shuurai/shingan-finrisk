@@ -2528,3 +2528,110 @@ signal 0.5974、empty NEWS 0.9990、positive top-2-year share 0.7857）。唯一
 缺陷与 `train_config` 读取层级）、`scripts/audit_prompt_blocks.py`（10 mutation tests）。
 命令见 `scripts/README.md`。产物 `artifacts/audit/corpus_rebuild/`、`prompt_blocks*/`
 （gitignore，不进仓库）。
+
+
+### 27.14 显式 prompt 契约与 v3 语料（修输入一致性）
+
+用户选择「修输入一致性」。§27.13 已证明**同参数再重建无效**（v2 与归档逐字节同 SHA），
+所以本步不再重跑同一个命令，而是把 12 列 `STRUCTURED_SIGNALS` 变成**显式契约**：
+`data sft --pin-signals` 把 `prompt_contract` 写进 `manifest.json`；`eval lora` 的
+`CorpusScope` 读同一字段，决定打分侧重建 prompt 时是否 pin。四处源码改动：
+`prompts.py`（`truncate_context` 的 `pin_signals`）、`pipeline.py`
+（`build_prompt_contexts`）、`cli.py`（`data sft` 开关与打分接线）、`eval/lora.py`
+（`CorpusScope` 契约字段与 `pin_signals_active`）。
+
+**默认行为逐字节不变**：`--no-pin-signals` 是默认值；`tests/test_prompt_contract.py`
+用一份冻结的历史算法 oracle 在 3 个预算上比对渲染结果，而不是拿新代码自比。
+预算仍是 `5,982` / `max_seq_length 4096`，**没有提高预算**（§26 的 WDDM 换页教训）：
+pin 之后多出的信号行由 filing 文本等量吸收，不是把输入加长。
+
+```bash
+./.venv/Scripts/python.exe -u -m shingan data sft \
+    --data-config configs/data/stage2_wide.yaml \
+    --train-config configs/train/qlora_qwen3_14b_seq4096.yaml \
+    --pin-signals --out data/processed/sft_stage2_wide_seq4096_v3
+
+./.venv/Scripts/python.exe scripts/compare_sft_corpora.py \
+    --left data/processed/sft_stage2_wide_seq4096_v2 \
+    --right data/processed/sft_stage2_wide_seq4096_v3 \
+    --out-dir artifacts/audit/corpus_rebuild_v3
+./.venv/Scripts/python.exe scripts/audit_prompt_blocks.py \
+    --sft-dir data/processed/sft_stage2_wide_seq4096_v3 \
+    --out-dir artifacts/audit/prompt_blocks_v3
+./.venv/Scripts/python.exe scripts/audit_data_fundamentals.py \
+    --sft-dir data/processed/sft_stage2_wide_seq4096_v3 \
+    --out-dir artifacts/audit/data_fundamentals_v3 --strict
+
+./.venv/Scripts/python.exe -u -m shingan eval lora --dry-run \
+    --data-config configs/data/stage2_wide.yaml \
+    --train-config configs/train/qlora_qwen3_14b_seq4096.yaml \
+    --sft-dir data/processed/sft_stage2_wide_seq4096_v3
+```
+
+##### 验收（显示值即记录值）
+
+| item | v2 | v3 |
+| --- | --- | --- |
+| `train.jsonl` SHA-256 | `30cdfdad…` | `42015e00…`（不同） |
+| 空信号块占比 | 0.4783 | **0.0000** |
+| 正样本空信号占比 | 0.5974 | **0.0000** |
+| 正样本信号条数中位 | 0 | **5** |
+| 11/12 列有变化值 | 是 | 是 |
+| `sent_mean_30d` 出现行数 | 0 | 0（`news.sentiment` 全 None） |
+| NEWS 块为空占比 | 0.9990 | 0.9990 |
+| 正样本最集中两年占比 | 0.7857 | 0.7857 |
+| 多数类占比 / 正样本数 | 0.9789 / 154 | 0.9789 / 154 |
+| `character_budget` | 5982 | 5982 |
+| 区块字符最大（扣 172 字脚手架） | 5981 | 5974 |
+| 区块超预算占比 | 0.0000 | 0.0000 |
+| user turn 最长 | 6153 | 6146 |
+
+逐行机制核对（train 第 2 行）：v2 信号 0 行 / filing 5949 字符；v3 信号 3 行
+（`vol_60d`/`abnormal_volume_20d`/`n_news_30d`）/ filing 5892 字符，user turn
+**都是 6121 字符** → 信号行确实是一比一置换 filing 文本，不是凭空加长。
+`render_structured_signals` 会省略 None 值，所以 pin 保证「信号块非空」，**不保证 12 列齐全**；
+`sent_mean_30d` 仍恒缺。
+
+`CorpusScope` 纯文件核对：v3 `agrees=True` / `pin_signals=True`；归档与 v2
+`pin_signals=None`（**未测量**，按历史默认可删），三值语义没有被收敛成 False。
+`audit_data_fundamentals.py --strict` 对 v3 仍 **BLOCK**：硬缺陷从 4 降到
+**2**（`label_imbalance 0.9789`、`all_nan_signal_columns 1`），警告 5、未测量 0；
+`train_scoring_input_mismatch` 从 0.4783 降到 0.0000 判 ok，v2 与 v3 的
+`--strict` 都返回退出码 1。**修好的是输入一致性，不是标签，也不是面板排序信息**
+（最强无模型基线仍 AUC 0.5965 / PR-AUC 0.1057）。
+
+##### 打分侧 dry-run
+
+```
+$ python -m shingan eval lora --dry-run --data-config configs/data/stage2_wide.yaml \
+    --train-config configs/train/qlora_qwen3_14b_seq4096.yaml \
+    --sft-dir data/processed/sft_stage2_wide_seq4096_v3
+corpus scope: character budget 5,982 (from configs/train/qlora_qwen3_14b_seq4096.yaml)
+  agrees with this run's 5,982 (max_seq_length 4096 vs 4096);
+  structured signals pinned (explicit prompt contract)
+prompt check: 9140/9140 user turns for tail_risk rebuilt byte-identically to
+  the SFT file (9140 records scanned, 0 for other labels); system turn:
+  9140/9140 identical to the current SYSTEM_PROMPT
+dry run: prompts built and verified, no model loaded. length min/median/max =
+  241/6063/6168 chars; truncated 14386 of 14669
+DRYRUN_V3_EXIT=0   (30m27s, 加载零模型)
+```
+
+打分侧从 manifest 读到 `pin_structured_signals=true` 并按同一契约重建，
+9140/9140 user 轮与 9140/9140 system 轮逐字节复现 v3 语料，`--verify-prompts`
+没有拦下任何一行 → 「训练/打分输入不一致」从**缺陷**变成**被门禁证明已消除**。
+6168 是整张 14669 行面板（含 test）的最长 user turn，与 train 子集的 6146
+不是同一个行集；预算约束的是扣掉 172 字脚手架后的可变区块。
+
+**v3 是候选语料，没有任何 adapter 训在它上面**：现存
+`artifacts/lora-wide-seq4096/adapter/` 对应的是归档（可删信号）语料。若拿它配
+`--sft-dir v3` 打分，`--verify-prompts` **应当拒绝**（这是门在正常工作，不是故障）。
+要给出 F1 的模型级答案必须重训，且历史结果不可比。
+
+**刻意未做**：不改 `truncate_context` 默认删除顺序、不改预算 / 8192 配置 / 12 列定义 /
+标签定义、不重采样、不覆盖归档或 v2、不开 GPU、不推送、不重训。
+**仍未测量**：`prompt_has_discriminative_signals = None`；本步没有做任何模型级上界测量。
+
+**下一步候选（都需显式同意）**：① 类别平衡 / 重采样或改标签定义（改目标，历史不可比）；
+② 补新闻采集 + 计算 sentiment（180 家 / 2004 起，需网络）；③ 纯 CPU 的文本上界测量，
+回答「文本里有没有超出 12 列信号的排序信息」。三者都不是「再重建一次」。

@@ -12,6 +12,27 @@ The dataset schema and the label definitions are versioned separately via the
 ## [Unreleased]
 
 ### Added
+- Explicit prompt contract for the twelve `STRUCTURED_SIGNALS` columns:
+  `data sft --pin-signals` records `prompt_contract` in `manifest.json`, and
+  `eval lora` reads the same field through `CorpusScope.pin_signals_active` when
+  rebuilding prompts. The default (`--no-pin-signals`) is byte-identical to the
+  historical `truncate_context` behaviour, checked by a frozen-algorithm oracle
+  on three budgets. Changes in `prompts.py`, `pipeline.py`, `cli.py` and
+  `eval/lora.py`, with 18 mutation tests in `tests/test_prompt_contract.py`.
+- `scripts/compare_sft_corpora.py`: prompt-length acceptance measures for the
+  whole user turn and for the variable blocks after subtracting the fixed
+  172-character scaffolding, so a pinned rebuild cannot silently exceed the
+  5,982-character budget. 17 mutation tests.
+- docs/09 section 27.14: rebuild the wide corpus into the new
+  `sft_stage2_wide_seq4096_v3/` directory under the pinned contract. Empty
+  signal blocks 0.4783 -> 0.0000, positive empty signals 0.5974 -> 0.0000,
+  positive median signal lines 0 -> 5; the 7307/154 split, 0.9990 empty NEWS
+  share, 0.7857 positive-year concentration and the 5982 budget are unchanged.
+  The data gate still returns `BLOCK` (2 hard defects / 5 warnings, down from
+  4 / 5) because label imbalance and the all-null sentiment column remain.
+  v3 has no trained adapter; scoring it requires a retrain and is not comparable
+  with historical artifacts. See `artifacts/audit/corpus_rebuild_v3/`,
+  `prompt_blocks_v3/` and `data_fundamentals_v3/`.
 - `scripts/audit_prompt_blocks.py` + `tests/test_audit_prompt_blocks.py`
   (10 mutation tests): a read-only, CPU-only audit of what a training prompt actually
   renders. It separates empty signal blocks caused by budget truncation from those

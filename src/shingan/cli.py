@@ -621,6 +621,14 @@ def data_sft(
         bool,
         typer.Option("--no-news", help="Leave news out of the prompt (a documented ablation)."),
     ] = False,
+    pin_signals: Annotated[
+        bool,
+        typer.Option(
+            "--pin-signals/--no-pin-signals",
+            help="Keep all declared STRUCTURED_SIGNALS lines instead of letting the "
+            "character budget delete them; recorded in manifest.prompt_contract.",
+        ),
+    ] = False,
     verbose: VerboseOpt = False,
 ) -> None:
     """Emit the instruction-format JSONL used to train the text track.
@@ -661,6 +669,7 @@ def data_sft(
             include_news=not no_news,
             provenance=data_provenance(build.panel, project, data_config_path=data_config),
             train_config_path=train_config,
+            pin_signals=pin_signals,
         )
     except ValueError as exc:
         _fail(str(exc))
@@ -1240,7 +1249,9 @@ def eval_lora(
             hint="Check the label and the split definition in configs/default.yaml.",
         )
 
-    contexts = build_prompt_contexts(panel, build, project, label, budget)
+    contexts = build_prompt_contexts(
+        panel, build, project, label, budget, pin_signals=scope.pin_signals_active
+    )
 
     # Sample ids are formed the same way the builder forms them, so the rebuilt prompts
     # can be matched against the file training actually read. The key is the (id, label)
@@ -1386,9 +1397,7 @@ def eval_lora(
             "tokenizer_source": identity.tokenizer_source,
         }
     )
-    checkpoint_path = (
-        Path("artifacts") / "lora-eval" / "_checkpoint" / f"{run_fingerprint_}.jsonl"
-    )
+    checkpoint_path = Path("artifacts") / "lora-eval" / "_checkpoint" / f"{run_fingerprint_}.jsonl"
     checkpoint = GenerationCheckpoint(checkpoint_path)
     outputs_by_arm: dict[str, list[str]] = {}
     attempts_by_arm: dict[str, list[Any]] = {}
@@ -1400,7 +1409,9 @@ def eval_lora(
             console.print(f"attached adapter for {arm}")
         resumed = len(checkpoint.completed(arm))
         if resumed:
-            console.print(f"[yellow]resuming {arm}: {resumed} of {len(conversations)} rows already generated[/yellow]")
+            console.print(
+                f"[yellow]resuming {arm}: {resumed} of {len(conversations)} rows already generated[/yellow]"
+            )
         outputs = generate_texts(
             model,
             tokenizer,
