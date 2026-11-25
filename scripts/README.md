@@ -285,3 +285,9 @@ Gates (each has a mutation test): the checkpoint must be complete with
 `457/457` with no `Traceback`; `adapter_config.json` must name the train-config's base
 model; every inference file must be present and non-empty. `README.md` is deliberately
 not promoted (it is the stale checkpoint card, not the final adapter's record).
+A subsequent `eval lora --dry-run --adapter artifacts/lora-wide-seq4096/adapter`
+completed with exit 0: `9140/9140` user and system turns rebuilt byte-identically,
+corpus budget `5,982` agrees at `max_seq_length 4096`, `3521` scored rows / `202`
+positives, and every figure matches the pre-training dry-run. This verifies the
+promoted layout is scorable at the same inputs; it loads no model, so adapter output
+quality remains unmeasured.

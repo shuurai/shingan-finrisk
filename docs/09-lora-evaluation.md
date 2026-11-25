@@ -2164,8 +2164,31 @@ GPU/VRAM 已不可复现；重测的是收尾时空闲的卡，记下来等于�
 - 27 个测试全绿（含 8 个 mutation test：半写入 checkpoint、未完成的 epoch/step、
   空 `log_history`、日志末条不是 `457/457`、含 Traceback、base model 不符、缺推理文件、
   目标文件被篡改、以及幂等性）。
-- `eval lora --dry-run --adapter artifacts/lora-wide-seq4096/adapter` 通过
-  `corpus scope: character budget 5,982 ... agrees`（预算门禁确认打分侧能对上语料）。
+- `eval lora --dry-run --adapter artifacts/lora-wide-seq4096/adapter` **整条跑完**
+  （`eval_lora_dryrun_finalized.log`，29 分 40 秒，`EXIT=0`，无 Traceback / Error）。
+  分批补记：上一版台账只写到「通过 `corpus scope` 预算门禁」，那是进程仍在重建
+  panel 时的中间态；后台任务完成后，全量结果为：
+  ```
+  corpus scope: character budget 5,982 (from not recorded) agrees with this run's
+  5,982 (max_seq_length 4096 vs 4096)
+  split assigned: train=7441 valid=1833 test=3523 purged=358 excluded=1514
+  WARNING 14386 of 14669 prompts exceeded the 5982-character budget and were truncated
+  test block: 3521 observable rows for tail_risk, 202 positive(s) in the scored subset
+  mode adapter: scoring text_only_lora on base Qwen/Qwen3-14B (tokenizer from adapter
+  directory)
+  prompt check: 9140/9140 user turns rebuilt byte-identically to the SFT file;
+                system turn: 9140/9140 identical to the current SYSTEM_PROMPT
+  dry run: no model loaded. length min/median/max = 241/6063/6168 chars
+  ```
+  `from not recorded` 要如实读：manifest 记了 `character_budget 5982` 与
+  `max_seq_length 4096`，但没记 `train_config` 文件名；按 `CorpusScope` 三值口径
+  `agrees=True` 仍成立，来源文件缺失不构成「一致」的相反证据，也不该被补写。
+- **与训前 §27.4 的 `eval_lora_dryrun_seq4096.log` 逐项一致**（同样的 5,982 /
+  4096、同样的 split、同样的 `14386 of 14669`、同样的 `9140/9140` 双轮逐字节、
+  同样的 `241/6063/6168`）。这证明补齐出的 `adapter/`（含 `tokenizer.json` /
+  `chat_template.jinja`）**没有改变打分侧的语料预算、切分或 prompt 重建结果**。
+  但 dry-run 明确 `no model loaded`：它证明的是「打分输入 == 训练输入」，
+  **不证明 14B 能加载、也不证明适配器会产出可解析的输出**，那要 `--mode both` 才测。
 
 复核命令（可重复执行，第二次是 no-op）：
 
