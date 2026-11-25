@@ -2107,3 +2107,78 @@ mutation test）。复核命令务必带 `--expected-steps 457`：
 ```
 ./.venv/Scripts/python.exe scripts/train_progress.py     --log lora_train_wide_seq4096_resume.log     --out-dir artifacts/lora-wide-seq4096     --baseline-s-per-step 24.5 --expected-steps 457 --tail 8 --gpu
 ```
+
+### 27.8 训练跑到 457/457，但收尾被本机删除保护拦断；补齐产物（2026-11-25 09:18）
+
+**先说结论**：1 epoch 重训**完成了**（`457/457`、`epoch 1.0`、最终权重完整保存在
+`checkpoint-457`），但训练进程以 `exit 1` 结束，`artifacts/lora-wide-seq4096/` 下
+**没有 `adapter/`、也没有 `run.json`**。这两件是打分链路和溯源链真正读的东西，所以
+「训练完成」不等于「产物可交付」。**F1 仍未回答**：模型分数还没测。
+
+**误报澄清**：后台任务 `CXOVKI` 报 `exit code 1` 不是训练崩溃。核对证据：
+
+| 证据 | 值 |
+|---|---|
+| 恢复日志 `lora_train_wide_seq4096_resume.log` | 末行 `457/457 [3:25:46<00:00, 27.02s/it]`；**无 Traceback** |
+| `checkpoint-457/trainer_state.json` | `global_step 457` / `max_steps 457` / `epoch 1.0` / `log_history 45` 条 |
+| `checkpoint-457` 文件 | 五件齐全（adapter 权重 167,815,536 B、optimizer、scheduler、rng、state） |
+| 最后一条训练 log | step 450，loss `0.7315`、token acc `0.8261`、lr `8.04e-08` |
+| 输出目录根 | 只有 Trainer 的 model card `README.md` + 4 个完整 checkpoint（350/400/450/457） |
+
+**根因**：overlay 里 `save_total_limit: 3`。Trainer 在保存 `checkpoint-457` 后轮转删除
+`checkpoint-350`，本机 WorkBuddy shim 的批量删除保护累计到 55 个文件（阈值 50）触发
+`SAFE_DELETE_BULK_CONFIRM_REQUIRED`；删除被拦，进程终止。日志里那一行原文：
+
+```
+100%|██████████| 457/457 [3:25:45<00:00, 58.81s/it][safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED] {"count":55,"threshold":50,"scope":"turn","targets":["...\checkpoint-350"],"targetCount":1}
+```
+
+因此 `train()` 之后的三步——`trainer.save_model(out/adapter)`、
+`tokenizer.save_pretrained(out/adapter)`、`_write_run_json(out/run.json)`——**全部没执行**。
+注意这和三处历史失败都不同：§25 是 `save_steps: 500` 永不落盘，§26 是语料预算导致
+WDDM 换页，§27.7 是外部终止；这次是**训练成功后的收尾被环境拦截**。
+
+**为什么不让 Trainer 自己补写**：重跑要再花 3.5 小时，且会再次撞上同一个删除保护；
+权重已经在 `checkpoint-457` 里，重训既不必要也会引入新变量。补齐采用
+`scripts/finalize_lora_run.py`：**只复制、不删除、不移动、不覆盖任何存在差异的已有文件**，
+从 `checkpoint-457` 把 5 个推理必需文件（`adapter_config.json`、
+`adapter_model.safetensors`、`tokenizer.json`、`tokenizer_config.json`、
+`chat_template.jinja`）复制到 `adapter/`，逐个验 SHA-256。刻意**不复制** `README.md`
+（那是 checkpoint 的旧 model card，写成最终产物会让陈旧卡片看起来是当前记录），
+也不复制 optimizer/scheduler/rng（那是恢复点、不是推理产物）。
+
+**`run.json` 的诚实性**：它不是训练进程写的记录，所以带 `finalization` 段写明
+`written_by`、`not_a_retrain: true`、来源 checkpoint、`training_process_exit_code: 1`、
+日志证据、每个字段的 `field_sources`，以及两个 **not measured** 字段：
+`warnings`（进程内存里的设备兼容性警告已随进程消失）与 `environment`（训练时的
+GPU/VRAM 已不可复现；重测的是收尾时空闲的卡，记下来等于把数字归错时间）。二者写
+`None` 而不是 `[]` 或新读数——沿用项目「未测量 ≠ 失败」的三值口径。可测的都从磁盘
+测：`data` 段内嵌 SFT manifest（`character_budget 5982`）、`split_counts`、`n_train 7307`、
+`n_eval 1833`、`eval_metrics` 取 `log_history[-1]`（与 `_write_run_json` 同源，但注明是
+最后一条训练 log、不是留出集指标）、`config` 与 `trainer_arguments` 由纯函数重算。
+
+**验证**（补齐后实测）：
+
+- `adapter/adapter_model.safetensors` 与 `checkpoint-457` 的 SHA-256 一致
+  （`9cb36a4013df8640…`）；`checkpoint-457/optimizer.pt` 原件未被动过。
+- 27 个测试全绿（含 8 个 mutation test：半写入 checkpoint、未完成的 epoch/step、
+  空 `log_history`、日志末条不是 `457/457`、含 Traceback、base model 不符、缺推理文件、
+  目标文件被篡改、以及幂等性）。
+- `eval lora --dry-run --adapter artifacts/lora-wide-seq4096/adapter` 通过
+  `corpus scope: character budget 5,982 ... agrees`（预算门禁确认打分侧能对上语料）。
+
+复核命令（可重复执行，第二次是 no-op）：
+
+```
+./.venv/Scripts/python.exe scripts/finalize_lora_run.py     --out-dir artifacts/lora-wide-seq4096     --train-config configs/train/qlora_qwen3_14b_seq4096.yaml     --train-file data/processed/sft_stage2_wide_seq4096/train.jsonl     --eval-file data/processed/sft_stage2_wide_seq4096/valid.jsonl     --log lora_train_wide_seq4096_resume.log     --expected-steps 457 --process-exit-code 1     --resume-from artifacts/lora-wide-seq4096/checkpoint-250 --resume-at-step 250     --dry-run
+```
+
+**仍未回答的 F1**：产物齐了才谈打分。下一步是 `eval lora --mode both`（同进程先基座
+后适配器）→ `compare_eval_reports.py` 先判可比性，再与 `structured` /
+`structured_matched` / `text_baseline` / `fused` 对照。注意跨 artifact 不可比：
+`eval lora` 按自己的预算重拟合，其 `text_baseline`/`fused` 与 `eval run` 同名行不是同一次测量。
+
+**新增环境陷阱**：本机 shim 的 `SAFE_DELETE_BULK_CONFIRM_REQUIRED` 会拦住**训练进程内**
+的 checkpoint 轮转删除（累计 55 > 50）。长跑若设 `save_total_limit`，收尾可能被拦，
+且 `run.json` 不会写出。判断训练是否完成要看 `trainer_state.json` 与日志末条，
+**不能只看进程退出码**。

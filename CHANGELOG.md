@@ -12,6 +12,7 @@ The dataset schema and the label definitions are versioned separately via the
 ## [Unreleased]
 
 ### Added
+- `scripts/finalize_lora_run.py` + 27 tests (incl. mutation tests): promote a finished checkpoint into the `adapter/` + `run.json` layout when the trainer reached 100% but died before `save_model()` wrote them. Copy-only (no delete, move, or overwrite of a differing file), SHA-256 verifies every copied file, and refuses an intermediate checkpoint, a crashed log, a mismatched base model or an empty `log_history`. The reconstructed `run.json` carries a `finalization` block naming which fields were measured/derived and which were **not measured** (`warnings`, `environment` stay `None` rather than an empty list or a fresh GPU reading). Used on 2026-11-25 after the host's bulk-delete guard interrupted the trainer's checkpoint rotation at 457/457 (docs/09 section 27.8).
 - `scripts/train_progress.py` + 10 tests (incl. mutation tests): a CLI status check for a
   long LoRA run. Per-step wall clock comes from tqdm elapsed deltas, not the smoothed
   `s/it` the bar prints; loss-row steps are inferred from `epoch * total_steps` and marked

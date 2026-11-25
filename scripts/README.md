@@ -252,3 +252,36 @@ any weight is loaded):
     --output-dir artifacts\lora-wide-seq4096 `
     --resume-from-checkpoint artifacts\lora-wide-seq4096\checkpoint-250
 ```
+
+
+`finalize_lora_run.py` — finish a run whose trainer reached 100% but died before
+writing `adapter/` and `run.json`. The 2026-11-25 wide-pool run ended at 457/457 with a
+complete `checkpoint-457`, but this host's bulk-delete guard refused the trainer's
+checkpoint rotation (`SAFE_DELETE_BULK_CONFIRM_REQUIRED`), so `save_model()` and
+`_write_run_json()` never ran. Re-training would cost 3.5 hours and hit the same guard.
+The script promotes the finished checkpoint into the expected layout; it is **copy-only**
+(no delete, no move, no overwrite of a differing file) and SHA-256 verifies each copy.
+
+The reconstructed `run.json` is explicitly not the trainer's own record: a `finalization`
+block states the source checkpoint, the exit code, the log evidence, per-field
+`field_sources`, and two `not_measured` fields (`warnings`, `environment`) kept as
+`None`. A fresh GPU reading or an empty warning list would silently misattribute a
+number to a process that never wrote one. `--dry-run` verifies and prints the plan
+without writing; a second real run is an idempotent no-op.
+
+```powershell
+.venv\Scripts\python.exe scripts\finalize_lora_run.py `
+    --out-dir artifacts\lora-wide-seq4096 `
+    --train-config configs\train\qlora_qwen3_14b_seq4096.yaml `
+    --train-file data\processed\sft_stage2_wide_seq4096\train.jsonl `
+    --eval-file data\processed\sft_stage2_wide_seq4096\valid.jsonl `
+    --log lora_train_wide_seq4096_resume.log `
+    --expected-steps 457 --process-exit-code 1 `
+    --resume-from artifacts\lora-wide-seq4096\checkpoint-250 --resume-at-step 250
+```
+
+Gates (each has a mutation test): the checkpoint must be complete with
+`global_step == max_steps` and `epoch >= 1.0`; the last refreshed log bar must be
+`457/457` with no `Traceback`; `adapter_config.json` must name the train-config's base
+model; every inference file must be present and non-empty. `README.md` is deliberately
+not promoted (it is the stale checkpoint card, not the final adapter's record).
