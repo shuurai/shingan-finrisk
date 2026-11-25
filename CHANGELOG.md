@@ -12,6 +12,20 @@ The dataset schema and the label definitions are versioned separately via the
 ## [Unreleased]
 
 ### Added
+- `scripts/audit_data_fundamentals.py` + `tests/test_audit_data_fundamentals.py`
+  (15 mutation tests): a zero-GPU, read-only pre-training data fundamentals gate. It
+  measures the supervision target, per-column signal and market coverage, news
+  reachability by ticker and date, and the train-vs-scoring prompt mismatch, and
+  returns `BLOCK` / `WARN` / `NOT_MEASURED` / `OK` without collapsing missing inputs
+  into a pass. The current wide-pool corpus scores `BLOCK` (4 hard defects): 97.89%
+  one-class target, 59.74% of positives with an empty signal block, a declared signal
+  column with zero observations, and 47.83% of training prompts empty while scoring
+  declares all 12 columns. Crucially the raw data is present -- 168,541 news rows and
+  2004-2024 `^GSPC`/`^VIX` prices -- but the news covers only 34 tickers from
+  2009-07 and the scoring panel predates the market-context fix. This explains the
+  constant `0.0` LoRA output as a data/build defect rather than model capability
+  (docs/09 section 27.12). `--strict` exits 1 on BLOCK, 2 on NOT_MEASURED.
+
 - `scripts/audit_text_signal.py` + `tests/test_audit_text_signal.py` (22 tests,
   incl. a mutation test for every gate): a zero-GPU, read-only attribution audit run
   after the full 4-bit `--mode both` scoring answered F1 negatively. It re-derives the

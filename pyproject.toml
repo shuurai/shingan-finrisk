@@ -181,6 +181,7 @@ ignore = ["E501", "N803", "N818"]
 "tests/**" = ["RUF001", "RUF002", "RUF003"]
 # Chinese-language audit report strings; the fullwidth punctuation in them is correct.
 "scripts/audit_text_signal.py" = ["RUF001", "RUF002", "RUF003"]
+"scripts/audit_data_fundamentals.py" = ["RUF001", "RUF002", "RUF003"]
 "src/shingan/features/text.py" = ["RUF001", "RUF002", "RUF003"]
 "src/shingan/prompts.py" = ["RUF001", "RUF002", "RUF003"]
 # Chinese-language metadata strings; the fullwidth punctuation in them is correct.

@@ -346,3 +346,27 @@ hours) is `not_measured` -- it changes both the label and the input, so none of 
 measurements are about it. Exit 0 means the audit completed, whatever the conclusion;
 a negative verdict is a result, not a failure. Exit 2 means an input was unreadable.
 See `artifacts/audit/text_signal/text_signal_audit.md` and docs/09 section 27.11.
+
+
+## `audit_data_fundamentals.py` -- is the training data worth GPU time?
+
+```bash
+./.venv/Scripts/python.exe scripts/audit_data_fundamentals.py \
+    --panel data/processed/wide_stage2_premarket/panel.parquet \
+    --news data/raw/real/news.parquet \
+    --prices data/raw/real/prices.parquet \
+    --sft-dir data/processed/sft_stage2_wide_seq4096 \
+    --eval-json artifacts/lora-eval/full_wide_seq4096_4bit_both/lora_eval.json \
+    --out-dir artifacts/audit/data_fundamentals --strict
+```
+
+Read-only, CPU-only, no weights loaded. It answers four questions before a GPU run:
+is the supervision target almost constant; are the declared signal columns actually
+populated; does the news source reach the panel's tickers and dates; and do training
+and scoring prompts carry the same information. Each check is `measured` or
+`not_measured` and `ok` / `warn` / `block` / `not_measured` -- a missing input is
+never turned into a pass or a failure. Exit 0 means the report was written; with
+`--strict`, `BLOCK` is 1 and `NOT_MEASURED` is 2. The current wide-pool corpus
+scores `BLOCK` (4 hard defects / 5 warnings), so a retrain on it is ruled out by
+the data, not by the model. See `artifacts/audit/data_fundamentals/data_fundamentals.md`
+and docs/09 section 27.12.
