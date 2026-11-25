@@ -2303,3 +2303,97 @@ X」的任何正数**，也不能当作「测不出来」隐藏掉：这是已�
 **跨 artifact 仍不可比**：`eval lora` 按自己预算重拟合，其 `text_baseline` /
 `fused` 与 `eval run` 同名行不是同一次测量；本次 F1 答案在产物内部，
 **不跑** `compare_eval_reports.py` 去和历史 `eval run` 硬拼。
+
+### 27.11 零 GPU 归因体检：把「不值得重训」和「消融未测量」分开（2026-11-25 21:20）
+
+**触发**。F1 否定后用户问 `what is next`。先核对状态而不是直接开 GPU：`git status`
+干净（最新 `3ef0b2e`）、`nvidia-smi` 报 732 MiB / 4% / 39 W（卡空闲）、§27.10 与
+CHANGELOG 已把否定结论定稿。台账自己指定的分叉此时成立：§2 第 50 行留档的
+「重训一个不带结构化信号的 text-only adapter」触发条件是「文本增量可疑」；§27.10
+也写「要区分数据失衡与训练/精度/解码，需要新的对照」。用户选择先做零 GPU 归因体检，
+再决定是否花 ~10 GPU 小时。
+
+**Step 1 — 只读探查，先排除重复劳动**。核对四处：`lora_eval.json` 顶层 13 段与
+`predictions` 逐行字段；`src/shingan/models/text_baseline.py` 确认 `text_baseline`
+已是 TF-IDF + LR over **同一个 rendered prompt**（含 `<STRUCTURED_SIGNALS>` 块）；
+`data/processed/panel.parquet` 的 split（train 7441 / valid 1833 / test 3523 /
+excluded 1514 / purged 358）；SFT `train.jsonl` 的 `meta` 已有 `label_binary` /
+`n_filings` / `n_news` / `truncated` / `drop_log`。**结论：输入审计不必读 3.7 GB
+的 `text_context.jsonl`，也不必重建 test prompt** —— SFT 自己的 user turn 就是
+训练时逐字节的 prompt。
+
+**Step 2 — 落成带 CLI 的脚本**（`scripts/audit_text_signal.py`）。三个只读测量：
+① 常数输出归因（逐行 `predictions` + `raw` 里的模型原文）；② 训练输入与目标分布
+（`meta` + assistant turn）；③ 已发表对照表的 PR-AUC 增量复核。刻意**不重拟合
+纯文本 TF-IDF**：那需要重建 test prompt，与本次 `text_baseline` 不同输入，会和
+已发表行不可比；该缺口写进 `not_measured`，不填数。
+
+| CLI | 作用 |
+|---|---|
+| `--eval-json` | 打分产物（默认 `artifacts/lora-eval/full_wide_seq4096_4bit_both/lora_eval.json`） |
+| `--sft-dir` | 归档语料（默认 `data/processed/sft_stage2_wide_seq4096`） |
+| `--out-dir` | 报告目录（默认 `artifacts/audit/text_signal`） |
+
+退出码 0 = 体检跑完（**结论为否不是失败**），2 = 输入不可读/缺字段。三值语义
+`None` 保持为 `not measured`，不收敛成 `False`。
+
+**Step 3 — mutation tests**（`tests/test_audit_text_signal.py`，22 个）。每个判定
+都有「破坏时必须失败」的对照：改一个分数 → `constant_output` 翻成 False；改
+`raw` 里的 score → `raw_score_equals_parsed` 翻成 False（防止把解析器默认值当成
+模型答案）；缺 predictions → `None` 而不是 False；`n_attempted !=
+len(predictions)` → 行集不一致显式记录；平衡目标 → `single_class_target` 翻
+False；交换两行 PR-AUC → 增量符号翻转；**无论负面检查如何成立，
+`ablation_retrain.decision` 恒为 `None`**（消融同时改标签与输入，旧测量不能判定它）。
+
+**Step 4 — 验证**。
+
+| 命令 | 结果 |
+|---|---|
+| `pytest tests/test_audit_text_signal.py -q` | 22 passed |
+| `pytest -m "not network and not gpu and not slow" -q --cov=shingan` | **555 passed / 1 skipped / 14.45s**，覆盖率 50%（不设门槛） |
+| `ruff check scripts/audit_text_signal.py tests/test_audit_text_signal.py` | All checks passed |
+| `ruff format --check` 两文件 | 已格式化（LF） |
+
+全仓 `ruff check .` 仍有 19 条**既存**告警（既存脚本与 `tests/test_models.py`
+的 F811 等），无一指向本次新增文件；本次只给 `scripts/audit_text_signal.py`
+加 RUF001/002/003 豁免（中文报告字符串），与项目既有做法一致。
+
+**Step 5 — 结果**（`artifacts/audit/text_signal/text_signal_audit.{json,md}`）。
+
+| 测量 | 值 | 含义 |
+|---|---|---|
+| lora 臂 `distinct_scores` | 1（`3439` 行全 `0.0/low`） | 常数输出；`raw` 复核 `3439/3439` 一致 → **是模型写的，不是解析默认** |
+| lora 臂 PR-AUC / base rate / lift | `0.0582` / `0.0582` / `1.0000` | 数值上没有任何排序 |
+| train 目标 | `7153` `0.0/low` + `154` `1.0/critical`（`97.9%` 单类） | 与 §27.10 一致，独立复算 |
+| 文本区 | 中位数 `5373` 字符、空文本区 `0` 行 | **不是没有文本** |
+| NEWS 块 | `7300/7307`（`99.9%`）为空 | 文本几乎只有 SEC filing |
+| 截断 | `7161/7307`（`98.0%`）被削到 `5,982` 预算上限 | 输入几乎全是贴着上限的 filing |
+| `text_baseline − structured_matched` | PR-AUC `-0.0171`，AUC `+0.0262` | 5.7% 正样本率下 AUC 会误导，PR-AUC 才是该看的量 |
+| `fused − structured` | PR-AUC `+0.0009` | 把文本路径加到结构化路径上几乎没有 PR 增量 |
+| zero_shot 丢弃选择性 | 正样本丢弃率 `0.3960` vs 整体 `0.3099` | 该臂 AUC/PR-AUC 是带选择性的条件读数 |
+| zero_shot 臂 | 只有 `7` 个不同分数、AUC `0.4108` / `negatives_higher` | 基座同样退化且方向反了，不能当总体性能 |
+
+**Step 6 — 判定（两个问题，不合并成一个布尔值）**。
+- `same_target_retrain = False / not_supported`：重训同一目标、同一输入（不重采样、
+  不去掉信号块）。证据：常数输出已由模型写出、目标 97.9% 单类、融合 PR 增量
+  +0.0009。
+- `ablation_retrain = None / not_measured`：类别平衡 + 去掉
+  `<STRUCTURED_SIGNALS>` 后重训（约 10 GPU 小时）。**这个实验会同时改变标签分布和
+  输入**，本次全部测量都发生在旧目标/旧输入上，因此既不能支持也不能排除它。把
+  两者合并成一个 `worth_retraining=False` 会把「未测量」伪装成「否」。
+- 建议：不要原样重训；若要回答消融问题，先做一次零 GPU 的纯文本区 TF-IDF
+  上界测量（需重建 test prompt 并校验 prompt integrity），或直接转 docs/11
+  改标签/universe。在此之前不要把 10 GPU 小时押上去。
+
+**本步刻意未测量**：纯文本区 TF-IDF 重拟合、消融重训、常数输出的唯一因果拆分、
+适配器在新目标下能否学到排序。跨 artifact 仍不可比，不跑
+`compare_eval_reports.py`。
+
+**复现命令**：
+
+```bash
+./.venv/Scripts/python.exe scripts/audit_text_signal.py \
+    --eval-json artifacts/lora-eval/full_wide_seq4096_4bit_both/lora_eval.json \
+    --sft-dir data/processed/sft_stage2_wide_seq4096 \
+    --out-dir artifacts/audit/text_signal
+```

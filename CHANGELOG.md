@@ -12,6 +12,21 @@ The dataset schema and the label definitions are versioned separately via the
 ## [Unreleased]
 
 ### Added
+- `scripts/audit_text_signal.py` + `tests/test_audit_text_signal.py` (22 tests,
+  incl. a mutation test for every gate): a zero-GPU, read-only attribution audit run
+  after the full 4-bit `--mode both` scoring answered F1 negatively. It re-derives the
+  constant `0.0` from the model's own `raw` JSON (3439/3439 match, so not a parser
+  default), measures the SFT target from `meta` / assistant turns (97.9% one class;
+  NEWS empty on 99.9% of 7307 rows; 98% of prompts truncated at the 5,982 budget;
+  text present, not absent), and restates the published PR-AUC increments
+  (`text_baseline - structured_matched` -0.0171 despite AUC +0.0262;
+  `fused - structured` +0.0009). The verdict deliberately keeps **two** questions
+  separate: `same_target_retrain` is ruled out, while `ablation_retrain` (rebalance +
+  drop the signal block, ~10 GPU hours) is `not_measured` because it changes both the
+  label and the input. Refitting a pure-text TF-IDF baseline is reported as not
+  measured rather than smuggled in as a third, non-comparable measurement. `None`
+  stays a real three-valued state and is never collapsed to False (docs/09 section
+  27.11).
 - Full 4-bit `eval lora --mode both` scoring launched after an 8-row smoke measured
   real throughput (`4.34 s/row/arm` at `batch_size 4`, `max_new_tokens 512`,
   `--no-thinking`), replacing a ~4-day estimate that came from extrapolating a

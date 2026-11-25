@@ -317,3 +317,32 @@ driver is the SFT target being 97.9% one class (`7153/7307` are `0.0/low`), but 
 ablation was run, so this stays evidence rather than a proven cause. `eval lora`
 refits on its own budget, so its `text_baseline` / `fused` rows must not be
 compared with `eval run` output via `compare_eval_reports.py`.
+
+## `audit_text_signal.py`: is another 10 GPU hours justified?
+
+```bash
+.venv/Scripts/python.exe scripts/audit_text_signal.py \
+    --eval-json artifacts/lora-eval/full_wide_seq4096_4bit_both/lora_eval.json \
+    --sft-dir data/processed/sft_stage2_wide_seq4096 \
+    --out-dir artifacts/audit/text_signal
+```
+
+A read-only, CPU-only check run after the full 4-bit `--mode both` scoring answered F1
+negatively (docs/09 section 27.10). It does not load weights, render prompts, fit a new
+model, or read the 3.7 GB `text_context.jsonl`: the SFT files already carry the exact
+user prompt and the builder's `meta` (`label_binary`, `n_filings`, `n_news`,
+`truncated`), so the input audit needs no reconstruction.
+
+Three measurements: constant-output attribution (verified against the model's own
+`raw` JSON, not the parser), the SFT target / text-region distribution, and a
+restatement of the already-fitted PR-AUC increments. It deliberately does **not**
+refit a pure-text TF-IDF baseline: that would need rebuilt test prompts and would not
+be comparable to the published `text_baseline` row. That gap is written into
+`not_measured` rather than filled with a number.
+
+Two different questions stay separate in the verdict: `same_target_retrain` is ruled
+out, while `ablation_retrain` (rebalance + remove `<STRUCTURED_SIGNALS>`, ~10 GPU
+hours) is `not_measured` -- it changes both the label and the input, so none of these
+measurements are about it. Exit 0 means the audit completed, whatever the conclusion;
+a negative verdict is a result, not a failure. Exit 2 means an input was unreadable.
+See `artifacts/audit/text_signal/text_signal_audit.md` and docs/09 section 27.11.
