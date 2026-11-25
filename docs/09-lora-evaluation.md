@@ -2254,3 +2254,52 @@ GPU/VRAM 已不可复现；重测的是收尾时空闲的卡，记下来等于�
 **F1 的答案在产物内部**：全量 `differences` 自带 `lora − structured_matched`、
 `lora − zero_shot` 等配对差（同进程、同一 prompt 集），**不需要**跨 artifact 对比。
 `compare_eval_reports.py` 只用于与历史 `eval run` 产物对照时先判可比性。
+
+### 27.10 全量跑完了，但结果坏了：F1 得到否定结论（2026-11-25 20:02）
+
+用户看到打开的日志尾部满屏 JSON 报错，问「是不是坏了」。核对结论是**要分两层**：
+
+**进程没坏**。`lora_eval_full_wide_4bit_both.log` 从 11:17:58 到 20:02:06，
+`1762` 条 batch 进度、末条 `20:01:30 generated 3521/3521`，无 `Traceback`、
+无 `SAFE_DELETE_BULK_CONFIRM_REQUIRED`，正常 `wrote lora_eval_json` /
+`wrote lora_eval_markdown`，后台任务 exit 0。产物
+`artifacts/lora-eval/full_wide_seq4096_4bit_both/` 两件齐全（JSON 12.5 MB / MD 6 KB），
+`differences` 14 条、四条基线全拟合、prompt 校验 `9140/9140` 双轮逐字节一致。
+实测 8h44m，与 §27.9 的 ~9h ETA 吻合。GPU 已空闲、`_checkpoint` 已清空、ComfyUI 未复活。
+
+**日志尾部那些报错不是崩溃**：是 `text_only_zero_shot` 臂 `1091/3521`（31.0%）
+解析失败的 `660` 行原因明细被逐条打印。归类：`732` 条 JSON 语法/512-token 截断、
+`352` 条「答错 label 枚举」（把 `tail_risk` 答成 `default_risk`）、`7` 条 schema 校验失败。
+它们全部被计入 `caveats` 与 `note`（「1091 of 3521 rows are outside this comparison」），
+**没有静默丢弃**。lora 臂只掉 `82/3521`（2.3%，全是 JSON 截断）。
+
+**结果确实坏了 —— 这是 F1 的答案**：`text_only_lora` 的 `3439` 个可解析输出
+**全部是 `score 0.0 / severity low`**（`distinct scores = 1`，min=max=0.0），
+AUC `0.5000` / KS `0.0000` / `ks_direction=tied`。已核对 `raw` 里就是模型写的
+`"score": 0.0`，**不是解析器填的默认值**。与历史 64/64 那次
+`20260929T220114Z`（`text_only_lora` 548 行 `distinct=1 / 全 0.0`）是同一退化模式：
+**学到格式，没学到排序**。另 `3439/3439` 证据引用全部 unresolved（0 resolved），
+报告已注明「scores stand, but any evidence-grounded reading of those rows does not」。
+
+| 配对差（同进程，95% CI） | pr_auc | auc | 跨零 |
+|---|---|---|---|
+| `text_only_lora − structured_matched` | `-0.0292` `[-0.1220, +0.0010]` | `-0.0407` `[-0.3425, +0.0577]` | 两者都跨零 |
+| `text_only_lora − text_only_zero_shot` | `+0.0067` `[-0.0062, +0.0221]` | `+0.0899` `[-0.0715, +0.1466]` | 两者都跨零 |
+| `text_only_zero_shot − structured_matched` | `-0.0269` `[-0.0960, -0.0129]` | `-0.1259` `[-0.3158, -0.0669]` | 都不跨零（显著为负） |
+
+按 §23 口径，**正确对照是 `structured_matched`**（prompt 带 `<STRUCTURED_SIGNALS>`
+12 列，不是纯文本）。结论只能写：**没有可测量的正增量** —— lora 臂相对同信息量
+基线跨零、相对基座臂跨零；基座臂甚至显著劣于该基线。因为 lora 臂分数无方差，
+`AUC 0.5 / KS 0` 本身是退化读数，配对差的解释力也受限。**不能写成「文本带来了
+X」的任何正数**，也不能当作「测不出来」隐藏掉：这是已测得的否定结果。
+
+**根因证据（不下最终断言）**：SFT 语料
+`data/processed/sft_stage2_wide_seq4096/train.jsonl` 的 `7307` 行里
+`7153` 行是 `0.0/low`、`154` 行是 `1.0/critical`（**97.9% 单类**）。在 greedy
+解码 + 1 epoch 下，模型收敛到「永远输出多数类」是损失最小的解。宽池重训增加了行数
+与正样本数，但没改变这个目标分布，所以复现了旧的恒定输出。要区分「数据失衡」与
+「训练/精度/解码」的贡献，需要新的对照（重采样目标、或去掉信号块重训），本次未做。
+
+**跨 artifact 仍不可比**：`eval lora` 按自己预算重拟合，其 `text_baseline` /
+`fused` 与 `eval run` 同名行不是同一次测量；本次 F1 答案在产物内部，
+**不跑** `compare_eval_reports.py` 去和历史 `eval run` 硬拼。

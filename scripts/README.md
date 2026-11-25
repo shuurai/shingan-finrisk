@@ -304,3 +304,16 @@ rows are skipped and `differences` is empty, so F1 cannot be answered) and passe
 `--load-in-4bit` explicitly even though it is the config default. F1 lives inside
 the artifact's `differences` as same-process paired deltas such as
 `lora - structured_matched`; no cross-artifact comparison is needed to answer it.
+
+**Result (2026-11-25 20:02, docs/09 section 27.10)**: the full run finished
+(8h44m, `3521/3521`, exit 0) but answered F1 negatively. The LoRA arm emits a
+constant `0.0` on all 3439 parseable rows (`distinct scores = 1`, confirmed in the
+raw JSON -- not a parser default), so AUC 0.5000 / KS 0.0000 / tied. Paired deltas
+against `structured_matched` and `text_only_zero_shot` both cross zero: **no
+measurable positive increment**. The 660-line JSON-error dump at the tail of the
+log is the zero_shot arm's 1091 parse-failure reasons (31%), all accounted for in
+`caveats` and each difference's `note`; it is not a Traceback. The most likely
+driver is the SFT target being 97.9% one class (`7153/7307` are `0.0/low`), but no
+ablation was run, so this stays evidence rather than a proven cause. `eval lora`
+refits on its own budget, so its `text_baseline` / `fused` rows must not be
+compared with `eval run` output via `compare_eval_reports.py`.

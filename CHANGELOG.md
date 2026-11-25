@@ -21,6 +21,19 @@ The dataset schema and the label definitions are versioned separately via the
   JSON truncation). The full run omits `--limit` so baselines are fitted and
   `differences` carry the F1 answer; `--load-in-4bit` is passed explicitly even though
   it is the config default, so the recorded precision is unambiguous (docs/09 §27.9).
+- Full 4-bit `--mode both` scoring completed (8h44m, `3521/3521`, exit 0) and
+  answered F1 negatively. The process did not break: the LoRA arm emits a
+  constant `0.0` on all 3439 parseable rows (`distinct scores = 1`, verified in the
+  raw model output, not a parser default), giving AUC 0.5000 / KS 0.0000 / tied --
+  the same 'learned the format, not the ranking' degeneracy as the earlier 64/64 run.
+  Paired deltas `lora - structured_matched` (pr_auc -0.0292, auc -0.0407) and
+  `lora - zero_shot` (+0.0067, +0.0899) both cross zero: no measurable positive
+  increment, not 'unmeasured'. Evidence points at the SFT target being 97.9% one
+  class (7153 of 7307 rows are `0.0/low`); no ablation was run, so this is not a
+  final causal claim. The 660-line JSON-error dump at the end of the log is the
+  zero_shot arm's 1091 parse-failure reasons (31%), all recorded in caveats/notes --
+  not a crash. Cross-artifact comparison with `eval run` remains invalid (docs/09
+  §27.10).
 - `scripts/finalize_lora_run.py` + 27 tests (incl. mutation tests): promote a finished checkpoint into the `adapter/` + `run.json` layout when the trainer reached 100% but died before `save_model()` wrote them. Copy-only (no delete, move, or overwrite of a differing file), SHA-256 verifies every copied file, and refuses an intermediate checkpoint, a crashed log, a mismatched base model or an empty `log_history`. The reconstructed `run.json` carries a `finalization` block naming which fields were measured/derived and which were **not measured** (`warnings`, `environment` stay `None` rather than an empty list or a fresh GPU reading). Used on 2026-11-25 after the host's bulk-delete guard interrupted the trainer's checkpoint rotation at 457/457 (docs/09 section 27.8). A post-finalize `eval lora --dry-run` then ran to completion (exit 0): the rebuilt prompts are 9140/9140 byte-identical on both user and system turns, the corpus budget agrees at 5,982/4096, and every number matches the pre-training dry-run — promoting the checkpoint did not change the scoring inputs. The dry-run loads no model, so it does not establish that the adapter produces parseable output.
 - `scripts/train_progress.py` + 10 tests (incl. mutation tests): a CLI status check for a
   long LoRA run. Per-step wall clock comes from tqdm elapsed deltas, not the smoothed
