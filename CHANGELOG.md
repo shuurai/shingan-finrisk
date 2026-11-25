@@ -12,6 +12,28 @@ The dataset schema and the label definitions are versioned separately via the
 ## [Unreleased]
 
 ### Added
+- `scripts/audit_prompt_blocks.py` + `tests/test_audit_prompt_blocks.py`
+  (10 mutation tests): a read-only, CPU-only audit of what a training prompt actually
+  renders. It separates empty signal blocks caused by budget truncation from those
+  with no panel observation (three-valued), reports per-column presence/variance,
+  and refuses to collapse an unmeasured prompt contract into a verdict.
+- `scripts/compare_sft_corpora.py` + `tests/test_compare_sft_corpora.py`
+  (10 mutation tests): post-rebuild corpus acceptance with per-file SHA-256 and
+  eight supervision/input measurements. Fixed two defects found while running it:
+  direct execution no longer fails on a package-style import, and `train_config`
+  is read from the manifest's top level instead of being displayed as
+  `not measured`.
+- docs/09 section 27.13: accept the rebuilt wide corpus and **retract route A**.
+  `data sft` recomputes the panel in memory (`build_panel(write=False)`), and the
+  market-context columns it fixes are not in `PROMPT_SIGNAL_COLUMNS`; the rebuilt
+  `train.jsonl` / `valid.jsonl` are byte-identical to the archive (same SHA-256),
+  all eight measurements are unchanged, and the data gate still returns `BLOCK`.
+  New evidence: 3495/3495 empty signal blocks are caused by `truncated=True`
+  (the 5,982-character budget deletes signal lines after a median 5,342-character
+  filing), 11/12 declared columns do appear with varying values, `sent_mean_30d`
+  never appears (news sentiment is entirely null), and only 7/7307 NEWS blocks
+  are non-empty. A retrain is ruled out by the training input/target, not by the
+  model (docs/09 section 27.13).
 - `scripts/audit_data_fundamentals.py` + `tests/test_audit_data_fundamentals.py`
   (15 mutation tests): a zero-GPU, read-only pre-training data fundamentals gate. It
   measures the supervision target, per-column signal and market coverage, news

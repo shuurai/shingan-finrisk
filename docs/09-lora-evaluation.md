@@ -2456,3 +2456,75 @@ False；交换两行 PR-AUC → 增量符号翻转；**无论负面检查如何�
 
 门禁本身只做一件事：把上述静默失效在**花 GPU 之前**变成可复核的硬判定。下一次训练前先跑
 `--strict`，`BLOCK` 就别再花 10 小时。
+
+
+### 27.13 重建语料的验收：路线 A 被证伪（2026-11-25 23:00）
+
+**执行**（零下载、纯 CPU、无 GPU）：
+
+```bash
+./.venv/Scripts/python.exe -u -m shingan data sft \
+    --data-config configs/data/stage2_wide.yaml \
+    --train-config configs/train/qlora_qwen3_14b_seq4096.yaml \
+    --out data/processed/sft_stage2_wide_seq4096_v2 > sft_rebuild_v2.log 2>&1
+```
+
+`exit 0`；train 7307/154、valid 1833/12、`prompts_truncated 8971`、`character_budget 5982`，
+manifest 顶层写入 `train_config`。归档 `sft_stage2_wide_seq4096/` 与磁盘上所有 panel 文件的
+时间戳均未变化（`data sft` 走 `build_panel(write=False)`，只在内存里重算，不落盘）。
+
+**验收 1 — 逐字节核对**（`compare_sft_corpora.py`）：`train.jsonl` 与 `valid.jsonl` 的
+SHA-256 与归档**完全相同**（`30cdfdad…` / `33095413…`）；8 项关键测量全部 `unchanged`
+（rows 7307、positives 154、majority share 0.9789、empty signal 0.4783、positive empty
+signal 0.5974、empty NEWS 0.9990、positive top-2-year share 0.7857）。唯一差异是
+`manifest.json`（新增顶层 `train_config` 字段）。
+
+**验收 2 — 数据门禁**：`audit_data_fundamentals.py --sft-dir …_v2` 仍是 **BLOCK**
+（4 硬缺陷 / 5 警告 / 0 未测量），与归档判定一致。
+
+**验收 3 — prompt 块门禁**（本节新增 `audit_prompt_blocks.py`）：归档与 v2 的整份结果
+除 `inputs` 路径外**逐字段相同**。
+
+**【撤回】§27.12 的「旧快照」假设**：`_probe_market.py` 确实证明当前 builder 的
+`compute_technical_features` 能算出 `beta_252d` 826734/872598、`vix_level` 872598/872598、
+`vix_chg_5d` 871878；但 `PROMPT_SIGNAL_COLUMNS`（12 列）**不含这三个市场列**，而 `data sft`
+用 `build_panel(write=False)` 内存重算、从不读 `wide_stage2_premarket/panel.parquet`。
+所以磁盘快照新旧与否与训练 prompt 无关：**再重建多少次，喂给模型的字节都不会变**。
+路线 A「重建修接入缺陷」就此撤回，不作为后续动作。
+
+**新的决定性测量（训练 prompt 里到底有什么）**，7307 行 train：
+
+| measure | value | 含义 |
+| --- | --- | --- |
+| empty `<STRUCTURED_SIGNALS>` | 3495 / 7307 (47.83%) | 近半数题干没有一条结构化信号 |
+| 其中 `truncated=True` | **3495 / 3495** | 空块 **100% 由预算截断造成**，不是面板无观测 |
+| 空块但 `truncated=False` | 0 | 不存在「面板本来就空」的行 |
+| 正样本空信号块 | 92 / 154 (59.74%) | 最该学的样本反而最没信号 |
+| 非空信号块 | 3812 行，中位 7 行 | 有信号时是有内容的，中位 7 列 |
+| 12 列里出现过的 | 11 列，且值有变化 | `debt_to_equity` 1270 行/1249 值 … `n_news_30d` 3803 行/83 值 |
+| 恒缺列 | `sent_mean_30d`：0 行 | `news.parquet.sentiment` 168541/168541 全 None |
+| NEWS 块非空 | 7 / 7307 (0.096%) | 新闻覆盖 34 家、2009-07 起，几乎进不了上下文 |
+| `meta.n_news>0` 但 NEWS 块空 | 0 | 新闻不是被截断删掉的，是本来就没进上下文 |
+| filing / user 长度中位 | 5342 / 5672 字符 | 单份 filing 就吃掉 5,982 预算的大头 |
+
+根因链因此比 §27.12 更精确：`truncate_context` 第 3 步「从映射末尾逐条删信号」在
+5,982 预算下把 12 列删光（ filing 中位 5342 字符）；11 列本身有值且会变化，但
+`sent_mean_30d` 恒空、NEWS 块几乎全空；打分 prompt 却声明 12 列齐全 → **训练与打分看的
+不是同一份信息**。叠加 97.89% 单类目标（7153/7307 同为 `0.0/low`、154 正里 121 挤在
+2008–2009）与最强无模型基线 AUC 0.5965 / PR-AUC 0.1057，常数输出是损失最优解。
+
+`prompt_has_discriminative_signals = None`（**未测量**）：11 列有变化值，不能断言「文本
+没有判别力」；但也不能断言「有」。要回答必须做模型级上界测量或受控消融，本脚本不越界。
+
+**刻意未做**：不改 `truncate_context` 顺序、不改预算或 8192 配置、不改
+`PROMPT_SIGNAL_COLUMNS`、不改标签定义、不重采样、不覆盖归档、不开 GPU。
+
+**下一步的候选（都需显式同意）**：① 纯 CPU 修输入一致性（让训练与打分使用同一 12 列契约，
+例如把信号块置于 filing 之前或提高预算），重建到**新目录 v3** 并重新验收；② 类别平衡 /
+重采样或改标签定义（改变训练目标，历史结果不可比）；③ 补新闻采集与 sentiment 计算
+（180 家 / 2004 起，需网络）。注意三者都不是「再重建一次」。
+
+脚本清单：`scripts/compare_sft_corpora.py`（10 mutation tests；本步修了直接执行时的包导入
+缺陷与 `train_config` 读取层级）、`scripts/audit_prompt_blocks.py`（10 mutation tests）。
+命令见 `scripts/README.md`。产物 `artifacts/audit/corpus_rebuild/`、`prompt_blocks*/`
+（gitignore，不进仓库）。

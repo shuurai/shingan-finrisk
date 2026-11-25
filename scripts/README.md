@@ -370,3 +370,40 @@ never turned into a pass or a failure. Exit 0 means the report was written; with
 scores `BLOCK` (4 hard defects / 5 warnings), so a retrain on it is ruled out by
 the data, not by the model. See `artifacts/audit/data_fundamentals/data_fundamentals.md`
 and docs/09 section 27.12.
+
+
+## `compare_sft_corpora.py`
+
+Post-rebuild acceptance: hash first, then reconcile. It diffs two SFT corpus
+directories on the measurements behind the constant-output result and records
+per-file SHA-256 so the archive can be shown untouched.
+
+```bash
+./.venv/Scripts/python.exe scripts/compare_sft_corpora.py \
+    --left data/processed/sft_stage2_wide_seq4096 \
+    --right data/processed/sft_stage2_wide_seq4096_v2 \
+    --out-dir artifacts/audit/corpus_rebuild
+```
+
+It never decides whether a rebuild was worth doing; that is the data gate's
+job. Missing inputs stay `not measured`. See docs/09 section 27.13, where this
+script proved the rebuild was byte-identical to the archive.
+
+## `audit_prompt_blocks.py`
+
+What does a training prompt actually contain? Counts which of the declared
+`STRUCTURED_SIGNALS` columns are rendered and whether their values vary,
+attributes empty signal blocks to budget truncation / no observation / unknown
+(three-valued), and measures the NEWS and FILING blocks. Declaration comes from
+`shingan.data.builder.PROMPT_SIGNAL_COLUMNS` so display and contract share one
+source; `--declared-columns` overrides it. Read-only, CPU-only, no weights.
+
+```bash
+./.venv/Scripts/python.exe scripts/audit_prompt_blocks.py \
+    --sft-dir data/processed/sft_stage2_wide_seq4096_v2 \
+    --out-dir artifacts/audit/prompt_blocks
+```
+
+`prompt_has_discriminative_signals` is `None` when the evidence does not
+support a negative finding; the script deliberately does not claim the text has
+or lacks incremental signal. See docs/09 section 27.13.
