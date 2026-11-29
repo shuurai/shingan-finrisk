@@ -61,11 +61,11 @@ test_filing_events.py 有专门断言：追加更晚的 filing 不改变更早�
    基本冗余；两个 delta 与对应 level 列 r = 0.56/0.66，有部分新信息。特征选择时
    `material_weakness_new` 是第一个该被消融掉的候选。
 
-### 1.4 与既有最强基线的关系（未测量，如实标注）
+### 1.4 与既有最强基线的关系（已测量：零增量，见 §5）
 
 test 单变量 0.7381 高于无模型最强基线 0.5965 与 structured 0.576，但这是**单变量
-AUC 与多变量模型在不同行集上的数字，不可直接比较**；事件特征进 structured/fused
-之后的配对增量是下一步（重建语料 v4 → 重训 structured 基线）要测的，本文不预设结论。
+AUC 与多变量模型在不同行集上的数字，不可直接比较**。§5 用同一行集的三个配对对照
+实测：事件特征与 sentiment 都没有可测的配对增量。本节不再留白。
 
 ## 2. 新闻 sentiment（FinBERT）
 
@@ -123,11 +123,72 @@ AUC 与多变量模型在不同行集上的数字，不可直接比较**；事�
 - 测试：`tests/test_filing_events.py`（18 条，含 mutation：删掉短语 flag 必须翻转）、
   `tests/test_compute_news_sentiment.py`（8 条）。全套 667 passed / 1 skipped。
 
-## 4. 下一步（需显式拍板）
+## 4. 增量判决：路线①第一批（事件特征 + sentiment）零增量（2026-11-29 夜）
 
-1. `data sft --pin-signals` 重建语料 v4（面板现在是 12+6=18 列信号；是否把新列加进
-   `PROMPT_SIGNAL_COLUMNS` 是一个独立决策——加了会改变 prompt 契约，旧 corpus 不可比）。
-2. 重训 structured 基线（hist_gbdt，`filing_events` 已进默认 feature_groups），与
-   v3 面板上的 structured 0.576 / fused 0.597 做同行集配对比较。
-3. 若 test 块 lift 复现而 train 不复现，按 §1.3 第 1 条处理：先做分 regime 分析，
-   不直接庆祝。
+`scripts/audit_event_increment.py`（CPU、零权重、读**已落盘的** panel，不做第二次
+内存重建）。三个变体共用同一 train（7307/154）与 test（3521/202）行集：
+
+| 变体 | 特征 | test AUC（LogReg / HGB） |
+| --- | --- | --- |
+| `core` | 旧结构化 46 列去掉 3 个 sentiment 列 | 0.5460 / 0.5598 |
+| `core_sent` | + FinBERT sentiment | 0.5405 / 0.5720 |
+| `core_sent_events` | + 6 个事件列 | 0.5475 / 0.5577 |
+
+配对块自助（AUC，α=0.05）三组对照**全部跨零**：
+
+| 对照 | LogReg | HGB 全量 | HGB 排除 2020 |
+| --- | --- | --- | --- |
+| sentiment（core_sent − core） | −0.0054 [−0.0117, 0.0097] | +0.0122 [−0.0043, 0.0180] | +0.0073 [−0.0016, 0.0164] |
+| 事件（core_sent_events − core_sent） | +0.0069 [−0.0210, 0.0161] | −0.0143 [−0.0268, 0.0216] | +0.0077 [−0.0135, 0.0248] |
+| 两者（core_sent_events − core） | +0.0015 [−0.0302, 0.0205] | −0.0021 [−0.0122, 0.0255] | +0.0150 [−0.0064, 0.0319] |
+
+排除 2020 后点估计微正但 CI 仍跨零 → **不能声称有效**。三个配置（线性、树、
+树去主导年）结论一致，所以这不是"模型选错"的问题。
+
+**2020 是全部故事的来源**：test 202 个正样本中 **138（68.3%）在 2020 一年**；
+该年 `filing_gap_days` 单变量 AUC 0.8695，但完整模型 AUC 0.3718（LogReg）/
+0.2949（HGB）——**反向**。§1.3 观察到的 test 0.74 是单一疫情 regime 的同期
+伴随关系，不是可迁移排序信号。排除 2020 后模型 AUC 升到 0.80+，也印证这一点。
+train 内 AUC ≈ 0.96/1.00 对 test 0.55 —— 严重过拟合，与"154 个正样本、
+面板信息弱"一致；这是配对对照的局限，报告里刻意保留可见，不拿来当生产模型。
+
+测试块 permutation（LogReg）：`material_weakness_flag` 打乱掉 0.0707 AUC（模型
+确实用了它），而 `material_weakness_new`（−0.0576）与 `filing_gap_days`（−0.0100）
+打乱反而**升** AUC —— 学到的方向在 test 上是有害的，是 regime 警告。
+
+产物：`artifacts/audit/event_increment/{,hist_gbdt/,hist_gbdt_no2020/}
+event_increment.{md,json}`（artifacts 被 gitignore，数字以本节为准）。测试
+`tests/test_audit_event_increment.py`（10 条，含"事件列置常数则两臂分数必须相同"
+的 mutation）。
+
+## 5. 决策：停止在这两个信息源上投入 GPU
+
+证据充分，结论明确：
+
+1. **不重建语料 v4**（40 分钟）**也不重训 LoRA/structured**（8 小时）来测这两类
+   信息源——三个配对对照已给出否定答案，再训练只是把同一结论用更贵的方式复述。
+2. **不扩张 `PROMPT_SIGNAL_COLUMNS`**：12 列契约保持 v3 结案口径，历史可比性不被
+   无证据的改动破坏。
+3. 面板与代码保留（`filing_events` 组、sentiment 列、新脚本）——它们是已验收的
+   数据修正，门禁 BLOCK 4→3 仍然有效；否定的是"能抬天花板"，不是"做错了"。
+
+**下一步只剩两条需要显式拍板的路**（都属于新立项，本轮不擅自启动）：
+
+| 候选 | 为什么是它 | 代价 / 风险 |
+| --- | --- | --- |
+| ② 新闻补采：180 家 / 2004 起 + 事件表 | sentiment 现在只覆盖 6.5% 行，2008 正样本根本没有新闻；这是**信息密度**问题，不是模型问题 | 需要网络采集，~新项目规模；本轮用户明确选了 1+3，未授权 |
+| ③ 改标签 / 改目标 | train 只有 154 正、97.89% 一类，且 68% test 正挤在 2020；目标定义才是当前最紧的约束 | 改标签后所有历史数字不可比（记忆中"需显式同意"） |
+
+推荐：**先②后③**。②补的是真实缺失的信息源，③改的是问题的定义；在补信息源
+之前改标签，等于把"数据不够"伪装成"目标不同"。②完成后再按同一套配对增量
+脚本（本脚本可直接复用）判断是否有 lift。
+
+复现本轮三条命令：
+
+```powershell
+./.venv/Scripts/python.exe scripts/audit_event_increment.py
+./.venv/Scripts/python.exe scripts/audit_event_increment.py --model hist_gbdt `
+    --out-dir artifacts/audit/event_increment/hist_gbdt
+./.venv/Scripts/python.exe scripts/audit_event_increment.py --model hist_gbdt `
+    --exclude-year 2020 --out-dir artifacts/audit/event_increment/hist_gbdt_no2020
+```

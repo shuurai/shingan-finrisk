@@ -122,6 +122,7 @@ displayed value and a judgement that can disagree is the failure mode they exist
 | `measure_text_upper_bound.py` | Does the filing text hold more extractable ranking signal than the published TF-IDF baseline? 11 variants on the same split, selected on valid, paired bootstrap on test. |
 | `audit_filing_events.py` | Do the filing-event features have coverage and univariate separation, and how much do the "new"/delta columns add over the level columns they were derived from? |
 | `compute_news_sentiment.py` | Score the news table with FinBERT and fill the null `sentiment` column; `--promote` swaps it in with an unscored backup and a manifest. |
+| `audit_event_increment.py` | Do the route-1 information sources add *anything* to a structured model? Three paired arms (core / +sentiment / +events), two model families, optional `--exclude-year`, paired bootstrap and per-year regime table. Verdict: zero increment — docs/13 sections 4-5. |
 
 Two conventions they share, both learned the hard way:
 
@@ -485,3 +486,26 @@ news_unscored.parquet, and refuses to run if that backup already exists.
 The manifest written next to the output records the model and the score
 distribution. A rebuild launched **before** the promote still reads the
 unscored table - the cache is loaded when the process starts.
+## audit_event_increment.py -- is a retrain worth it?
+
+Built because docs/13 section 1.4 left the increment question explicitly
+unmeasured. It reads the **written** panel (not an in-memory rebuild) and fits
+three arms on the same train rows, scoring the same test rows: `core` (the old
+structured set minus the three sentiment columns), `core_sent`, and
+`core_sent_events`. Differences are paired block-bootstrapped; all-NaN columns
+are recorded rather than silently dropped; a verdict keeps the third state
+`None` when a difference could not be measured.
+
+```powershell
+./.venv/Scripts/python.exe scripts/audit_event_increment.py
+./.venv/Scripts/python.exe scripts/audit_event_increment.py --model hist_gbdt --out-dir artifacts/audit/event_increment/hist_gbdt
+./.venv/Scripts/python.exe scripts/audit_event_increment.py --model hist_gbdt --exclude-year 2020 --out-dir artifacts/audit/event_increment/hist_gbdt_no2020
+```
+
+The 2026-11-29 answer: sentiment, event and combined increments all cross zero
+under all three configurations. 2020 alone holds 68.3% of test positives and
+the full model's AUC in that year is inverted (0.29-0.37) while
+`filing_gap_days` alone reaches 0.87 -- the test-block univariate strength was
+one regime, not a transferable signal. Conclusion recorded in docs/13 section
+5: no corpus v4 rebuild, no retrain, no prompt-contract expansion on this
+evidence.

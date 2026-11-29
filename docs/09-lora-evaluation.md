@@ -2868,3 +2868,26 @@ TF-IDF 变体（词 1-1/1-2/1-3、char_wb 2-4/3-5、C 扫描、50k/200k、截断
   `tests/test_compute_news_sentiment.py`（8 条）；全套 667 passed / 1 skipped。
 * **下一步待拍板**：语料 v4 重建（是否把新列加入 PROMPT_SIGNAL_COLUMNS = 独立契约
   决策）→ structured 基线重训 → 与 0.576/0.5965 配对比较。
+
+## 29. 路线①第一批增量判决：零增量，停止 GPU 投入（2026-11-29 夜）
+
+`scripts/audit_event_increment.py`（CPU、零权重、读已落盘 panel，不做第二次内存
+重建）。三个变体同一 train 7307/154、test 3521/202 行集：core（旧结构化去
+sentiment）/ core_sent / core_sent_events。
+
+* 配对块自助 AUC：三种配置（LogReg 全量、HGB 全量、HGB 排除 2020）下
+  sentiment、事件、两者合计的增量**全部跨零**。HGB 排除 2020 后点估计微正
+  （+0.0077 / +0.0150）但 CI 仍跨零，不声称有效。
+* test AUC：LogReg 0.5460 / 0.5405 / 0.5475；HGB 0.5598 / 0.5720 / 0.5577。
+  train 内 AUC 0.96/1.00 —— 过拟合可见，配对对照只是对照，不是生产模型宣称。
+* **2020 单年占 test 正样本 138/202 = 68.3%**，该年 filing_gap_days 单变量 AUC
+  0.8695 而完整模型 0.3718/0.2949（反向）；排除 2020 后模型 AUC 0.80+。
+  §28 里 test 0.74 的单变量发现由此定量解释为单一 regime，不是可迁移信号。
+* permutation：material_weakness_flag 打乱掉 0.0707 AUC（模型用了它），
+  material_weakness_new / filing_gap_days 打乱反而升 AUC（学到的方向有害）。
+* 决策：**不重建语料 v4、不重训、不扩张 PROMPT_SIGNAL_COLUMNS**（保持 v3
+  结案契约）。面板与代码保留（门禁 BLOCK 4→3 有效）；否定的是"能抬天花板"。
+* 下一步只剩需显式拍板的两条：②新闻补采 180 家/2004 起（信息密度，推荐优先）、
+  ③改标签（历史数字不可比）。两者都未在本轮授权启动。
+* 详见 docs/13 §4/§5；测试 tests/test_audit_event_increment.py（10 条，含常数
+  事件列 mutation）。

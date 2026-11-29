@@ -25,6 +25,18 @@ The dataset schema and the label definitions are versioned separately via the
   closure verdict.
 
 ### Added
+- `scripts/audit_event_increment.py` + `tests/test_audit_event_increment.py`
+  (10 mutation tests): paired within-script audit of whether route-1
+  information sources change a structured model's ranking. Three arms (core /
+  +sentiment / +events) x two model families (logistic, hist_gbdt), paired
+  block bootstrap, per-year regime table, permutation deltas, and a
+  `--exclude-year` switch. Measured 2026-11-29: all increments cross zero,
+  including with 2020 removed; 2020 holds 138/202 (68.3%) test positives and
+  the full model is inverted there while `filing_gap_days` alone is 0.8695.
+  Verdict recorded in docs/13 sections 4-5 and docs/09 section 29: no corpus
+  v4 rebuild, no retrain, no `PROMPT_SIGNAL_COLUMNS` expansion on this
+  evidence. Next candidates (both need explicit sign-off): dense news
+  collection for 180 names from 2004, or a label/target change.
 - Route 1 information sources, part 1 (branch `feat/event-signal-arm`, docs/13,
   docs/09 section 28): a new `filing_events` feature group (6 columns —
   material_weakness_flag/new, going_concern_delta, restatement_delta,
@@ -208,6 +220,18 @@ The dataset schema and the label definitions are versioned separately via the
   and prints the corpus's build-time budget next to the ceiling.
 
 ### Added
+- `scripts/audit_event_increment.py` + `tests/test_audit_event_increment.py`
+  (10 mutation tests): paired within-script audit of whether route-1
+  information sources change a structured model's ranking. Three arms (core /
+  +sentiment / +events) x two model families (logistic, hist_gbdt), paired
+  block bootstrap, per-year regime table, permutation deltas, and a
+  `--exclude-year` switch. Measured 2026-11-29: all increments cross zero,
+  including with 2020 removed; 2020 holds 138/202 (68.3%) test positives and
+  the full model is inverted there while `filing_gap_days` alone is 0.8695.
+  Verdict recorded in docs/13 sections 4-5 and docs/09 section 29: no corpus
+  v4 rebuild, no retrain, no `PROMPT_SIGNAL_COLUMNS` expansion on this
+  evidence. Next candidates (both need explicit sign-off): dense news
+  collection for 180 names from 2004, or a label/target change.
 - Route 1 information sources, part 1 (branch `feat/event-signal-arm`, docs/13,
   docs/09 section 28): a new `filing_events` feature group (6 columns —
   material_weakness_flag/new, going_concern_delta, restatement_delta,
@@ -234,6 +258,18 @@ The dataset schema and the label definitions are versioned separately via the
 - `tests/test_probe_train_throughput.py` + 9 tests for the corrected verdict.
 
 ### Added
+- `scripts/audit_event_increment.py` + `tests/test_audit_event_increment.py`
+  (10 mutation tests): paired within-script audit of whether route-1
+  information sources change a structured model's ranking. Three arms (core /
+  +sentiment / +events) x two model families (logistic, hist_gbdt), paired
+  block bootstrap, per-year regime table, permutation deltas, and a
+  `--exclude-year` switch. Measured 2026-11-29: all increments cross zero,
+  including with 2020 removed; 2020 holds 138/202 (68.3%) test positives and
+  the full model is inverted there while `filing_gap_days` alone is 0.8695.
+  Verdict recorded in docs/13 sections 4-5 and docs/09 section 29: no corpus
+  v4 rebuild, no retrain, no `PROMPT_SIGNAL_COLUMNS` expansion on this
+  evidence. Next candidates (both need explicit sign-off): dense news
+  collection for 180 names from 2004, or a label/target change.
 - Route 1 information sources, part 1 (branch `feat/event-signal-arm`, docs/13,
   docs/09 section 28): a new `filing_events` feature group (6 columns —
   material_weakness_flag/new, going_concern_delta, restatement_delta,
@@ -391,6 +427,18 @@ on 5 test positives: it is a measurement of the pipeline, not a performance
 claim, and every table that carries it says so.
 
 ### Added
+- `scripts/audit_event_increment.py` + `tests/test_audit_event_increment.py`
+  (10 mutation tests): paired within-script audit of whether route-1
+  information sources change a structured model's ranking. Three arms (core /
+  +sentiment / +events) x two model families (logistic, hist_gbdt), paired
+  block bootstrap, per-year regime table, permutation deltas, and a
+  `--exclude-year` switch. Measured 2026-11-29: all increments cross zero,
+  including with 2020 removed; 2020 holds 138/202 (68.3%) test positives and
+  the full model is inverted there while `filing_gap_days` alone is 0.8695.
+  Verdict recorded in docs/13 sections 4-5 and docs/09 section 29: no corpus
+  v4 rebuild, no retrain, no `PROMPT_SIGNAL_COLUMNS` expansion on this
+  evidence. Next candidates (both need explicit sign-off): dense news
+  collection for 180 names from 2004, or a label/target change.
 - Route 1 information sources, part 1 (branch `feat/event-signal-arm`, docs/13,
   docs/09 section 28): a new `filing_events` feature group (6 columns —
   material_weakness_flag/new, going_concern_delta, restatement_delta,
@@ -491,6 +539,18 @@ contract and a runnable offline pipeline. It does **not** yet contain real-data
 results, and no claim of predictive skill on real companies is made.
 
 ### Added
+- `scripts/audit_event_increment.py` + `tests/test_audit_event_increment.py`
+  (10 mutation tests): paired within-script audit of whether route-1
+  information sources change a structured model's ranking. Three arms (core /
+  +sentiment / +events) x two model families (logistic, hist_gbdt), paired
+  block bootstrap, per-year regime table, permutation deltas, and a
+  `--exclude-year` switch. Measured 2026-11-29: all increments cross zero,
+  including with 2020 removed; 2020 holds 138/202 (68.3%) test positives and
+  the full model is inverted there while `filing_gap_days` alone is 0.8695.
+  Verdict recorded in docs/13 sections 4-5 and docs/09 section 29: no corpus
+  v4 rebuild, no retrain, no `PROMPT_SIGNAL_COLUMNS` expansion on this
+  evidence. Next candidates (both need explicit sign-off): dense news
+  collection for 180 names from 2004, or a label/target change.
 - Route 1 information sources, part 1 (branch `feat/event-signal-arm`, docs/13,
   docs/09 section 28): a new `filing_events` feature group (6 columns —
   material_weakness_flag/new, going_concern_delta, restatement_delta,
