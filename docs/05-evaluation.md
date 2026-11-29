@@ -4,7 +4,7 @@
 
 **门槛的读法**：文中所有指标数值都是**目标值（target/gate）**，不是达成值。
 
-真实数据上的评测**已经跑过**（`artifacts/reports/`，34 家公司 / 2,221 行面板 / 492 行 test）。但它不改变上面那句话：那次运行的门禁结果是 `headline_auc` 未达、融合增益区间跨零、`brier_beats_base_rate` 未达，而且 test 块只有 **5 个正样本**——按本文第 10 节的 F8，这不构成性能声明。文本轨的增量至今**未知**，理由见 [09 LoRA 评测](09-lora-evaluation.md)。
+真实数据上的评测**已经跑过**（`artifacts/reports/`，34 家公司 / 2,221 行面板 / 492 行 test）。但它不改变上面那句话：那次运行的门禁结果是 `headline_auc` 未达、融合增益区间跨零、`brier_beats_base_rate` 未达，而且 test 块只有 **5 个正样本**——按本文第 10 节的 F8，这不构成性能声明。文本轨的增量已于 2026-11-29 结案——在真实宽池（test 202 正、过 F8 门槛）上证伪条件 F1/F3 成立：LLM 文本轨无增量且不如词袋，可引用路为 structured/fused；权威判决见 [12 文本臂终局结论](12-text-arm-closure.md)，实验链见 [09 LoRA 评测](09-lora-evaluation.md) §27.9–§27.17。
 
 ## 1. 评测原则
 

@@ -11,6 +11,19 @@ The dataset schema and the label definitions are versioned separately via the
 
 ## [Unreleased]
 
+### Fixed
+- Entry-document status sync to the 2026-11-29 text-arm closure. `README.md`,
+  `docs/index.md`, `docs/04-training.md` and `docs/05-evaluation.md` still said
+  the text arm's contribution was "unknown", the adapter "never scored on real
+  text", the test block had "only 5 positives", and `docs/10` was "pending" —
+  all contradicted by the closure. Replaced those verdicts with the measured
+  conclusion (F1/F3 falsified on the 202-positive wide pool, LLM worse than
+  TF-IDF, fused 0.5965 the strongest read), kept every historical number as an
+  explicitly labelled historical record, and added closure pointers. No code
+  or measured numbers changed; this fixes "the lower-fidelity copy is the
+  defect" — a reader starting from README used to get the opposite of the
+  closure verdict.
+
 ### Added
 - docs/12-text-arm-closure.md: formal closure of the text arm on the real wide pool
   (179 companies, 202 test positives). F1 (text adds no increment) and F3 (LLM worse
