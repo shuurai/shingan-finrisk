@@ -12,6 +12,23 @@ The dataset schema and the label definitions are versioned separately via the
 ## [Unreleased]
 
 ### Added
+- docs/12-text-arm-closure.md: formal closure of the text arm on the real wide pool
+  (179 companies, 202 test positives). F1 (text adds no increment) and F3 (LLM worse
+  than TF-IDF) are measured; F2 (text shuffle) is explicitly not measured. The root
+  cause chain closes: instruction contract, input consistency, class imbalance, then
+  the panel's information ceiling. Text-arm GPU work is stopped; changing the
+  information sources is a new project, not a continuation of this POC.
+- Full retrain + rescore of the v3 pinned corpus (`docs/09` section 27.15):
+  the adapter trained on `sft_stage2_wide_seq4096_v3` still emits a constant
+  score (AUC 0.5000, KS 0.0, lift 1.0, 3437/3521 parsed, constant confirmed in
+  the raw output), so the same-target retrain question left open in section
+  27.11 is now measured negative. The input fix *did* change the base model:
+  `text_only_zero_shot` moved from AUC 0.4108 with an inverted KS direction to
+  AUC 0.5457 / PR-AUC 0.0588 (lift 1.134) with a positive direction. Remaining
+  root cause is the 0.9789 target imbalance; the data gate still reports the
+  same 2 hard defects. Artifacts: `artifacts/lora-wide-seq4096-v3/`,
+  `artifacts/lora-eval/full_v3_pin_4bit_both/`,
+  `artifacts/audit/text_signal/v3/`.
 - Explicit prompt contract for the twelve `STRUCTURED_SIGNALS` columns:
   `data sft --pin-signals` records `prompt_contract` in `manifest.json`, and
   `eval lora` reads the same field through `CorpusScope.pin_signals_active` when
@@ -23,6 +40,8 @@ The dataset schema and the label definitions are versioned separately via the
   whole user turn and for the variable blocks after subtracting the fixed
   172-character scaffolding, so a pinned rebuild cannot silently exceed the
   5,982-character budget. 17 mutation tests.
+- docs/09 §27.17：文本上界测量——11 个 TF-IDF 变体 test 全部贴 0.57（锚点精确复现 0.5670），无配置突破 0.58；文本对原始信号无配对增量（combined 0.5570 vs signals-only 0.5483，跨零）；valid 折 12 正样本使选型不可信（方法教训）。新增 scripts/measure_text_upper_bound.py（20 tests）、artifacts/audit/text_upper_bound/。
+- docs/09 §27.16：平衡重训终局——类别失衡坐实为常数输出根因（1:1 过采样后 LoRA 由常数转二值弱正向，AUC 0.5209/lift 1.083），但不及全部无模型基线且显著差于 structured；新增 scripts/build_balanced_corpus.py（14 tests）、平衡语料 sft_stage2_wide_seq4096_v3_bal、artifacts/lora-wide-seq4096-v3-bal、artifacts/lora-eval/full_v3_bal_4bit_both、artifacts/audit/text_signal/v3_bal。
 - docs/09 section 27.14: rebuild the wide corpus into the new
   `sft_stage2_wide_seq4096_v3/` directory under the pinned contract. Empty
   signal blocks 0.4783 -> 0.0000, positive empty signals 0.5974 -> 0.0000,

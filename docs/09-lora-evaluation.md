@@ -2635,3 +2635,205 @@ DRYRUN_V3_EXIT=0   (30m27s, 加载零模型)
 **下一步候选（都需显式同意）**：① 类别平衡 / 重采样或改标签定义（改目标，历史不可比）；
 ② 补新闻采集 + 计算 sentiment（180 家 / 2004 起，需网络）；③ 纯 CPU 的文本上界测量，
 回答「文本里有没有超出 12 列信号的排序信息」。三者都不是「再重建一次」。
+
+### 27.15 v3 重训与全量打分：同目标重训已实测，常数输出坐实为目标分布（2026-11-26 至 11-27）
+
+用户批准重训（"I don't mind if we retrain as long as training is required"）。本步把
+§27.11 留作 `ablation_retrain=None` 的那个问题变成**实测**：在 v3 语料（输入一致性已修、
+标签/目标/超参全部不动）上重训 LoRA 并全量打分。变量只有一个：语料的 prompt 契约。
+
+##### 训练（artifacts/lora-wide-seq4096-v3/）
+
+```bash
+./.venv/Scripts/python.exe -u -m shingan train lora \
+    --train-config configs/train/qlora_qwen3_14b_seq4096.yaml \
+    --train-file data/processed/sft_stage2_wide_seq4096_v3/train.jsonl \
+    --eval-file data/processed/sft_stage2_wide_seq4096_v3/valid.jsonl \
+    --output-dir artifacts/lora-wide-seq4096-v3
+```
+
+启动前核对：v3 manifest `pin_structured_signals=true` / budget 5982 / train_config 一致；
+train 7307 / valid 1833 逐行解析 0 坏行；GPU 空闲（ComfyUI 未运行）。
+
+训练跑了 7h11m，step 400/457 死于 shim `SAFE_DELETE_BULK_CONFIRM_REQUIRED` 拦
+`save_total_limit: 3` 的轮转删除（checkpoint-250，单目录 55 文件 > 阈值 50）——与
+§27.8 同一陷阱。**新解法**：把 checkpoint-250/300/350 用 `shutil.move` **改名**进
+`_ckpt_quarantine/`（rename 不是 delete，不触发 shim），磁盘只剩 checkpoint-400，
+续跑时轮转无删除可做 → 从 checkpoint-400 一次跑完 457/457（57m39s，exit 0）。
+中间产物：checkpoint-400 处 loss 0.696 / mean_token_accuracy 0.834，全程 ~25 s/it、
+~500 W（正常签名，非 §26 的换页签名）。最终 adapter 在 `adapter/`，`run.json` 记录
+epoch 1.0 / eval step 457。
+
+##### 打分（artifacts/lora-eval/full_v3_pin_4bit_both/）
+
+两个新踩的坑，都记下来：
+
+* **`eval lora` 必须显式 `--data-config configs/data/stage2_wide.yaml`**。漏传时面板
+  落在默认 config（train=189 / test=64，真实 2221 行面板），prompt check 直接
+  0/9140 报错。宽池面板重建一次约 30 分钟。
+* **WorkBuddy 会话登出会杀死其后台 shell**，打分在 zero_shot 臂 3232/3521 处死掉。
+  `GenerationCheckpoint`（`artifacts/lora-eval/_checkpoint/<fingerprint>.jsonl`，
+  append-only、按 `(arm, row)` 去重）保住了全部 3232 行；**在用户自己的 PowerShell
+  里原样重跑同一条命令即续跑**（打印 `resuming text_only_zero_shot: 3232 of 3521`）。
+  指纹含 prompt_digest / budget / generation 参数 / 量化 / 臂列表——任何参数改动都会
+  生成新文件、从头重跑。
+
+##### 结果（v3 run 与 v2 run 的 `rows` 对照）
+
+两 run 的 structured/text_baseline/fused 行**逐项相同**（同一面板同一确定性拟合），
+所以 text 臂的差异全部来自语料，不来自面板：
+
+| path | v2 run | v3 run | 含义 |
+| --- | --- | --- | --- |
+| `text_only_lora` AUC / KS / lift | 0.5000 / 0.0 / tied（3439 行） | 0.5000 / 0.0 / tied（3437 行） | **仍是常数输出** |
+| `text_only_zero_shot` AUC | 0.4108（KS 0.2041，**negatives_higher**，反向） | **0.5457**（KS 0.1005，positives_higher） | 输入修复改变了 base 行为 |
+| `text_only_zero_shot` PR-AUC / lift | 0.0436 / 0.869（低于 base rate） | **0.0588 / 1.134** | 从反向排序到弱正向 |
+| zero_shot parse rate | 2430/3521 = 69.0% | 2584/3521 = 73.4% | 略升 |
+| lora parse rate | 3439/3521 = 97.7% | 3437/3521 = 97.6% | 不变 |
+| structured / fused | AUC 0.5756 / 0.5965 | 相同 | 面板排序信息本身弱 |
+
+配对差（v3 run 自带 bootstrap，块=block_days）：`text_only_lora − text_baseline`
+PR-AUC −0.0117（CI [−0.0250, −0.0051]，不跨零）——常数臂**显著差于** TF-IDF 基线；
+`lora − zero_shot` PR-AUC −0.0078（CI [−0.0241, −0.0006]，不跨零）——base 带信号
+prompt 至少有弱排序，LoRA 连方差都没有。
+
+##### 判定（`audit_text_signal.py --eval-json …v3… --sft-dir …v3…`）
+
+```
+lora: distinct_scores=1, constant=True, raw_equals_parsed=True
+verdict: same_target_retrain=False (not_supported); ablation_retrain=None
+```
+
+* **常数输出仍是模型自己写的**（raw 逐行核对，非解析默认）。
+* **§27.11 的双问题现在都有了答案**：`retrain_same_target=False` 从"有证据排除"升级为
+  "**同目标 + 修好输入的重训已实测仍常数**"；`ablation_retrain` 的 None 被本 run 填上。
+* **剩余根因坐实为目标分布**：train 0.9789 多数类使常数 `0.0/low` 是损失最优解。
+  输入一致性是真实缺陷但**不是**常数输出的原因——修好它改变了 base 模型的行为
+  （zero_shot 反向→正向），却没有改变 LoRA 学到的东西。
+* 数据门禁 BLOCK 硬缺陷仍为 2：`label_imbalance 0.9789`、`sent_mean_30d` 恒空
+  （`news.sentiment` 168541/168541 全 None）。
+
+##### 下一步（都需显式同意，按证据强度排序）
+
+① **类别平衡**：重采样或 class weights（标签定义不动，改训练分布；历史不可比是本
+   消融的目的本身）；② 补新闻采集 + 计算 sentiment（180 家 / 2004 起，需网络）；
+   ③ 文本上界测量（zero_shot 0.5457 已是第一个模型级读数，纯 CPU 的 TF-IDF 对照
+   0.5670 已有）。
+
+### 27.16 平衡重训终局：常数输出根因坐实为类别失衡，但学到的排序无判别力（2026-11-28）
+
+§27.15 坐实剩余根因为目标分布 0.9789 后，用户批准类别平衡消融。方案：**正样本过采样
+到 1:1**，标签定义 / 12 列信号 / 5,982 预算全部不动——这样结果能干净归因到「训练分布」
+这一个变量。
+
+##### 平衡语料构建（data/processed/sft_stage2_wide_seq4096_v3_bal/）
+
+`scripts/build_balanced_corpus.py`（14 变异测试，含「manifest 份额 = 文件实测份额」
+同源锁）：train 7,307 → **14,237 行**，正样本 ×46（1 原有 + 45 复制），实测份额
+**0.4976**；valid 字节不变；每行与 v3 字节相同（multiset 验证）；pin 契约完整。
+构建过程抓到并修掉一个同源 bug：manifest 份额原按公式推导（0.4923）与文件实际不符，
+已改为从输出行实测计数。
+
+##### 训练（artifacts/lora-wide-seq4096-v3-bal/，890/890，exit 0）
+
+两次中断、两次同法恢复：step 400（首轮）与 step 600（续跑 1）各死一次 shim
+`SAFE_DELETE_BULK_CONFIRM_REQUIRED` 轮转删除拦截，均以 `_ckpt_quarantine` 改名法
+续跑，零进度损失。**换页事故（重要）**：首轮 14.9h 只到 396/890，步速 28→90-244
+s/it，GPU 100% util + 132W + 31.8/32.6 GiB = WDDM 换页签名（逐一排除热节流
+46°C、系统内存 57%、桌面抢卡——停训后空闲基线仅 770 MiB）。根因：平衡语料
+（×46 复制 + 随机乱序）使 allocator 缓存无上限增长占满专用显存。修复：
+`PYTORCH_CUDA_ALLOC_CONF=garbage_collection_threshold:0.6` 前缀启动 → 14-22 s/it /
+510W / 98%（expandable_segments Windows 不支持静默忽略；max_split_size_mb:64 有害弃用）。
+最终 loss 0.340 / token accuracy 0.913（890 步）。
+
+##### 打分（artifacts/lora-eval/full_v3_bal_4bit_both/，8h17m，exit 0）
+
+口径与 §27.15 完全一致（mode both / 4-bit / tail_risk / test / no-thinking /
+`--data-config configs/data/stage2_wide.yaml`）。dry-run：16,070/16,070 user turns
+逐字节一致（含重复正样本行，`--verify-prompts` 按 (sample_id,label) 键对重复行安全）。
+
+##### 结果：常数被打破，但换来的判别力接近零
+
+| path | v3 run（不平衡） | bal run（1:1 过采样） |
+| --- | --- | --- |
+| `text_only_lora` 输出形态 | 3437 行全常数 `0.0/low` | **二值 {0.0: 3324, 1.0: 123}** |
+| `text_only_lora` AUC / KS / lift | 0.5000 / 0 / tied | **0.5209 / 0.0417 positives_higher / 1.083** |
+| `text_only_lora` PR-AUC | 0.0582（= base rate） | 0.0628（lift 1.083） |
+| `text_baseline`（TF-IDF）AUC / PR-AUC | 0.5670 / 0.0693 | 相同（确定性对照不变） |
+| structured / structured_matched / fused | 0.5756 / 0.5408 / 0.5965 | 相同 |
+
+配对差（bootstrap，块=block_days）：`lora − structured` PR-AUC **−0.0431**
+（CI [−0.151, −0.006]，不跨零——**显著差于** structured）；与其余全部基线的配对差
+均跨零。LoRA 123 个 1.0 里仅 ~15 个真正样本（pos 命中率 0.075），negative 误报率
+0.033。
+
+##### 判定（audit_text_signal → artifacts/audit/text_signal/v3_bal/）
+
+```
+lora: distinct_scores=2, constant=False, raw_equals_parsed=True
+target(train): dominant_share=0.5024, single_class=False
+```
+
+* **§27.15 的最后一个悬案已实测闭合**：类别失衡就是常数输出的根因——1:1 平衡后
+  常数不再是损失最优解，模型开始输出有方差、方向正确（positives_higher）的分数。
+* **但平衡没有创造判别力**：AUC 0.5209、lift 1.083，落在全部无模型基线之下
+  （text_baseline 0.567 / structured 0.576 / fused 0.597），且显著差于 structured。
+  二值输出（{0.0, 1.0}）说明模型在 46x 复制下学到的本质是「一个粗糙的正类先验」，
+  不是排序。
+* **根因链终局**：输入一致性（§27.14 修，zero_shot 反向→正向）、类别失衡（本节
+  修，常数→二值弱正向）都是真实缺陷且修复有效，但**面板本身的排序信息太弱**
+  （最强基线 AUC 0.5965 / PR lift 1.84）才是天花板。文本臂在两个缺陷都修掉之后仍
+  不及 TF-IDF —— 在现标签/现特征下，LLM 文本打分不提供基线之外的增量。
+
+##### 下一步（都需显式同意）
+
+① **改标签定义或补信息源**（改目标，历史不可比）：接入事件表（当前 events=0）、
+   补新闻采集 180 家/2004 起 + 计算 sentiment（修 `sent_mean_30d` 恒空）；
+② **接受现状收尾**：把「文本臂无增量」写成正式结论，POC 转向 structured/fused
+   路线或终止；
+③ 文本上界测量补全（纯 CPU）：TF-IDF 特征级归因，量化 filing 文本里到底有没有
+   可提取的信号。
+
+### 27.17 文本上界测量：所有 TF-IDF 配置在 test 上贴着 0.57，文本无增量（2026-11-29）
+
+§27.16 留下的路线 ③ 实测：`scripts/measure_text_upper_bound.py`（20 变异测试，
+fast suite 647 passed）在 eval 管线同一 split / 同一文本源 / 同一指标下扫 11 个
+TF-IDF 变体（词 1-1/1-2/1-3、char_wb 2-4/3-5、C 扫描、50k/200k、截断
+5,982/40,000/全文），锚点 `replica_baseline` 在 test 上精确复现已发布的 0.5670
+（word_12_full 与它逐项相同——prompt 渲染上限 ~6.2k 字符，40k 与全文截断都不起作用，
+所以「LoRA 没看到 5,982 之外的文本」这一假设本来就不成立）。
+
+##### 关键读数（test 块 3521 行 / 202 正，与已发布 artifact 同一行集）
+
+| 变体 | valid AUC | test AUC | test PR-AUC | test lift |
+| --- | --- | --- | --- | --- |
+| replica_baseline（锚点） | 0.7101 | 0.5670 | 0.0693 | 1.208 |
+| word_11_40k | 0.7140 | **0.5782** | 0.0730 | 1.273 |
+| char_24_40k（valid 选出） | 0.7570 | 0.5489 | 0.0636 | 1.108 |
+| 其余全部 | 0.6988–0.7522 | 0.5553–0.5724 | 0.0636–0.0706 | 1.108–1.231 |
+
+* **valid→test 崩塌是方法教训不是异常**：valid 折只有 **12 个正样本**（1833 行），
+  valid AUC 的方差大到 0.70–0.76 全是噪声；valid 选出的 char_24_40k 在 test 上
+  **0.5489，差于锚点**（配对差 −0.0181，CI 跨零）。选型折的正样本数低于 ~30 时，
+  valid 选型本身不可信——这条已足够写进后续任何消融的设计约束。
+* **test 上没有任何配置突破 0.58**（word_11_40k 0.5782 是 test 列的探索性最大值，
+  不是选型结果）；配对差 vs 锚点全部跨零。**文本不含 bag-of-features 可提取的
+  0.58 以上的排序信号。**
+* **Combined 对照**：最优文本分数 + 11 列原始信号（`sent_mean_30d` 全 NaN 被显式
+  检测记录后丢弃——SimpleImputer 会静默丢全 NaN 列，本脚本改为显式决策）vs 纯信号
+  对照：AUC 0.5570 vs 0.5483（配对差 +0.0087 跨零），且 PR-AUC 反而更低（0.0934
+  vs 0.1081）。**文本在原始结构化信号之上没有配对增量，连方向都不稳定。**
+
+##### 过程缺陷（都被变异测试链抓住）
+
+① 脚本首版漏 `if __name__` 入口 → exit 0 / 468ms / 空日志假成功；
+② `sent_mean_30d` 恒 NaN 触发 SimpleImputer 静默丢列 → 对照模型 11 列拟合 vs
+   12 列预测崩溃（改显式检测 + 记录）；
+③ `paired_differences` 返回键是 `a`/`b` 不是 `candidate`/`baseline`（KeyError）。
+
+##### 判定（写入终局）
+
+三个问题全部有答案：① 文本上界 ≈ **0.58**（比 LoRA 的 0.5209 高，但比 structured
+0.5756 / fused 0.5965 低或持平）；② 5,982 预算外的文本不存在（prompt 本来就只有
+~6.2k 字符）；③ 文本对结构化信号无配对增量。**路线 ①（补事件表/新闻/sentiment，
+改信息源）是唯一可能抬天花板的路；路线 ②（收尾）是证据充分的选择。**

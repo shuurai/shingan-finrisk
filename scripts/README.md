@@ -114,6 +114,12 @@ displayed value and a judgement that can disagree is the failure mode they exist
 | `probe_train_throughput.py` | What does one optimisation step actually cost here — and is the card free enough to host the run at all? Two steps, production path. |
 | `audit_window_sensitivity.py` | Would varying `max_seq_length` actually change what the model is fed? Decides whether a window scan is informative **before** any GPU time is spent. |
 | `preflight_wide_seq4096.py` | Is the wide-pool 4096 run what the docs claim -- corpus hashes, budget agreement, step/checkpoint count, trainer API? Four CPU-only checks before 28 GB is loaded. |
+| `audit_text_signal.py` | Did the LoRA actually write constant outputs, or did the parser default them? Also: is a retrain justified, or is the target distribution the cause? |
+| `audit_data_fundamentals.py` | Are the data and the build chain sound enough to spend GPU hours on? `--strict` exits 1 on BLOCK. |
+| `audit_prompt_blocks.py` | Were structured signals present in the training prompts, and what deleted them? |
+| `compare_sft_corpora.py` | Are two SFT corpora byte-identical, and if not, which measurements moved? |
+| `build_balanced_corpus.py` | Oversample positives to a target share without touching labels, signals or the prompt contract; writes an audited manifest with measured (not formula-derived) share. |
+| `measure_text_upper_bound.py` | Does the filing text hold more extractable ranking signal than the published TF-IDF baseline? 11 variants on the same split, selected on valid, paired bootstrap on test. |
 
 Two conventions they share, both learned the hard way:
 
