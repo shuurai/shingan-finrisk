@@ -132,3 +132,61 @@ def test_permutation_returns_none_for_a_dropped_column(tmp_path: Path) -> None:
     y = np.array([0] * 64 + [1] * 16)
     fitted = mod.fit_variant(panel, y, tuple(columns), seed=SEED)
     assert mod.permutation_delta(fitted, panel, y, "not_a_fitted_column", seed=SEED) is None
+
+
+def test_sentiment_split_coverage_surfaces_train_test_asymmetry() -> None:
+    """A null increment with train 0% / test 100% exposure is about exposure.
+
+    The report must carry the asymmetry, and the three-valued share must stay
+    None (not 0.0) when a fold has no positives at all.
+    """
+    train = pd.DataFrame(
+        {
+            "label_mask_tail_risk": [True, True, True, True],
+            "label_tail_risk": [1, 0, 1, 0],
+            "sent_mean_30d": [np.nan, np.nan, np.nan, np.nan],
+        }
+    )
+    test = pd.DataFrame(
+        {
+            "label_mask_tail_risk": [True, True, True, True],
+            "label_tail_risk": [1, 0, 1, 0],
+            "sent_mean_30d": [0.1, -0.2, 0.3, 0.0],
+        }
+    )
+    valid = pd.DataFrame(
+        {
+            "label_mask_tail_risk": [False, False],
+            "label_tail_risk": [0, 0],
+            "sent_mean_30d": [np.nan, np.nan],
+        }
+    )
+    rows = mod.sentiment_split_coverage(
+        {"train": train, "valid": valid, "test": test}, "tail_risk"
+    )
+    by_split = {row["split"]: row for row in rows}
+    assert by_split["train"]["non_null_share"] == 0.0
+    assert by_split["train"]["positives_non_null"] == 0
+    assert by_split["test"]["non_null_share"] == 1.0
+    assert by_split["test"]["positives_non_null"] == 2
+    assert by_split["valid"]["positives_non_null_share"] is None
+
+
+def test_sentiment_coverage_appears_in_rendered_report() -> None:
+    payload = {
+        "date": "2026-11-29", "panel": "p.parquet", "label": "tail_risk",
+        "model": "logistic", "excluded_years": [], "top_positive_year": 2020,
+        "top_positive_year_share_of_test_positives": 0.68,
+        "sentiment_coverage": [
+            {"split": "train", "rows": 10, "non_null_rows": 1,
+             "non_null_share": 0.1, "positives": 2,
+             "positives_non_null": 0, "positives_non_null_share": 0.0},
+        ],
+        "verdict": {"sentiment_adds_auc": None, "events_adds_auc": None,
+                     "combined_adds_auc": None},
+        "arms": {}, "paired_differences": [], "per_year": [],
+        "permutation_auc_drop": {}, "notes": [],
+    }
+    text = mod.render_markdown(payload)
+    assert "Sentiment coverage by split" in text
+    assert "| train | 10 | 1 | 0.1 | 2 | 0 | 0.0 |" in text

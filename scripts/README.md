@@ -509,3 +509,62 @@ the full model's AUC in that year is inverted (0.29-0.37) while
 one regime, not a transferable signal. Conclusion recorded in docs/13 section
 5: no corpus v4 rebuild, no retrain, no prompt-contract expansion on this
 evidence.
+
+## audit_news_coverage.py -- how much news is actually in the snapshot?
+
+Read-only. Streams the two local FNSPID CSVs (~29 GB, ~28.6M rows) once and
+measures the *ceiling* of a universe/window expansion before any data is
+written: raw hits by year, tickers with news, and the panel's 30-day news-flow
+coverage before/after, by split and by observable positives. It also prints a
+parser-control table (raw Date year prefixes, no parsing, no window) so a
+different early-years date format cannot masquerade as "no news in 2008".
+
+```powershell
+.venv\Scripts\python.exe scripts/audit_news_coverage.py
+.venv\Scripts\python.exe scripts/audit_news_coverage.py --limit-chunks 3
+```
+
+2026-11-29 finding: expanding to the wide universe (180 names) lifts panel
+coverage 959 -> 6,959 rows and test positives 26/202 -> 159/202. But the local
+snapshot starts in 2009 even at the raw-string level: 2008 has zero articles,
+so the GFC positives that motivated the 2004 window cannot be covered by this
+source. See docs/14.
+
+## expand_news.py -- fill the news without losing existing scores
+
+Re-ingests the local FNSPID snapshot with the wide overlay into a *staged*
+table, reuses the 168,541 existing FinBERT scores verbatim by
+(ticker, published, title, source), and scores only the new rows. Nothing
+touches the live news.parquet until an explicit --promote, which keeps a
+distinctly named backup (news_pre_wide.parquet) because the earlier promote
+already used news_unscored.parquet.
+
+```powershell
+.venv\Scripts\python.exe -u scripts/expand_news.py --skip-score
+.venv\Scripts\python.exe -u scripts/expand_news.py --score-only
+.venv\Scripts\python.exe -u scripts/expand_news.py --promote-only
+```
+
+Each stage is idempotent: an existing staging table is reused unless
+--force-ingest is passed, and --promote-only resumes a promotion without
+re-scoring. Smoke runs (--limit-chunks) can never promote. Manifests next to
+each parquet record rows, tickers, date range, the sentiment join counts and
+the score distribution. Long stages are safe to run in your own PowerShell --
+WorkBuddy logout kills background shells.
+
+## verify_news_rebuild.py -- what actually landed in the panel?
+
+Reads the **written** panel plus a pre-change archive (no second in-memory
+rebuild). Reports whether the row set / splits / positive counts survived (they
+must: a news change may only change values), the *measured* sentiment coverage
+(`sent_mean_30d.notna()` by split and among positives), and any disagreement
+between `n_news_30d > 0` and a non-null score. The raw-article ceiling from
+`audit_news_coverage.py` is deliberately not the authoritative number here.
+
+```powershell
+.venv\Scripts\python.exe scripts/verify_news_rebuild.py
+```
+
+The train/test coverage split in its output is the exposure check for the
+paired-increment verdict: if train positives rarely have a score while test
+positives usually do, a null increment is about exposure, not about the signal.

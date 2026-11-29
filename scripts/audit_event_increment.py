@@ -252,6 +252,43 @@ def paired_verdict(differences: list[dict[str, Any]], candidate: str, baseline: 
     return None
 
 
+def sentiment_split_coverage(
+    frames: dict[str, pd.DataFrame], label: str
+) -> list[dict[str, Any]]:
+    """Non-null rate of ``sent_mean_30d`` in each split, overall and in positives.
+
+    A column can be non-NaN often enough to survive ``all_nan_columns`` yet be
+    almost absent from the *training positives*. Reporting only the verdict
+    would then let "no increment" be misread as "the feature is useless", when
+    the truth may be "the train fold never saw it". This table makes that
+    train/test asymmetry visible in the artifact itself.
+    """
+    out: list[dict[str, Any]] = []
+    for split in ("train", "valid", "test"):
+        frame = frames[split]
+        mask = frame[f"label_mask_{label}"].astype(bool).to_numpy()
+        positives = mask & (
+            frame[f"label_{label}"].astype(float).fillna(0).to_numpy() > 0
+        )
+        non_null = frame["sent_mean_30d"].notna().to_numpy()
+        out.append(
+            {
+                "split": split,
+                "rows": int(len(frame)),
+                "non_null_rows": int(non_null.sum()),
+                "non_null_share": round(float(non_null.mean()), 4),
+                "positives": int(positives.sum()),
+                "positives_non_null": int((positives & non_null).sum()),
+                "positives_non_null_share": (
+                    round(float(non_null[positives].mean()), 4)
+                    if positives.any()
+                    else None
+                ),
+            }
+        )
+    return out
+
+
 def render_markdown(payload: dict[str, Any]) -> str:
     verdict = payload["verdict"]
     lines = [
@@ -299,6 +336,24 @@ def render_markdown(payload: dict[str, Any]) -> str:
         lines.append(
             f"| {record['a']} | {record['b']} | {record['metric']} | {record['estimate']} | "
             f"{record['ci_low']} | {record['ci_high']} | {record['crosses_zero']} |"
+        )
+    lines += [
+        "",
+        "## Sentiment coverage by split (sent_mean_30d)",
+        "",
+        "The three sentiment aggregates are computed from the same 30-day news "
+        "window, so one representative column is enough. A large train/test gap "
+        "here means a null increment is about *exposure*, not about the signal.",
+        "",
+        "| split | rows | non-null rows | non-null share | positives | positives non-null | positives share |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for row in payload.get("sentiment_coverage", []):
+        share = "n/a" if row["positives_non_null_share"] is None else row["positives_non_null_share"]
+        lines.append(
+            f"| {row['split']} | {row['rows']:,} | {row['non_null_rows']:,} | "
+            f"{row['non_null_share']} | {row['positives']} | "
+            f"{row['positives_non_null']} | {share} |"
         )
     lines += [
         "",
@@ -461,6 +516,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "top_positive_year": top_year,
         "top_positive_year_share_of_test_positives": top_share,
         "split_counts": {name: len(frame_) for name, frame_ in frames.items()},
+        "sentiment_coverage": sentiment_split_coverage(frames, args.label),
         "arms": arms,
         "paired_differences": differences,
         "per_year": per_year,
@@ -472,7 +528,9 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             "the test block is 2020-2024; per-year AUC is descriptive and must not be "
             "used to select a variant (valid has too few positives to select on either)",
             "sentiment coverage is limited to the 30-day news-flow rows; absence of a "
-            "sentiment increment is not evidence about a denser news feed",
+            "sentiment increment is not evidence about a denser news feed; the "
+            "by-split coverage table above quantifies how much of each fold ever "
+            "saw a sentiment value",
             "a negative permutation delta means shuffling the column *improved* test "
             "AUC: the fitted direction for that column is harmful on the test block, "
             "which is a regime warning rather than a missing signal",

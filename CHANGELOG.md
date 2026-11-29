@@ -25,6 +25,53 @@ The dataset schema and the label definitions are versioned separately via the
   closure verdict.
 
 ### Added
+- Route 2 news expansion verdict (docs/14 sections 5-6, docs/09 section 30):
+  the promoted 641,014-row table was rebuilt into the panel (1h04m; the wider
+  news table makes the per-row window scan slower but row set and 370 positives
+  are unchanged). Measured `sent_mean_30d` coverage is 6,957/14,669 rows
+  (47.43%) and 195/370 positives, with `n_news_30d > 0` agreeing on every row;
+  the read-only ceiling 6,959 differs by only the 2 midnight-cutoff rows. The
+  gate's `news_coverage` moves 0.1096 -> 0.6114 (block -> ok); the other three
+  BLOCK items are unchanged, two of them reading the old SFT corpus which this
+  run deliberately did not rebuild. Paired increments remain **all crossing
+  zero** under logistic, hist_gbdt and hist_gbdt-without-2020 (sentiment
+  +0.0010 / +0.0178 / +0.0071 AUC), so a 7x density increase did not produce
+  measurable lift. Train positives see sentiment only 24/154 (15.6%) vs test
+  159/202 (78.7%) -- a null verdict here is about exposure, not proof that
+  sentiment carries no information. Decision: no corpus v4 rebuild, no
+  retrain, no PROMPT_SIGNAL_COLUMNS expansion; the data fix and all scripts
+  are kept. The 2004 window remains impossible with this snapshot (2008 has
+  zero articles). Full suite 711 passed / 1 skipped.
+- Route 2 news expansion, part 1 (branch `feat/event-signal-arm`, docs/14):
+  `scripts/audit_news_coverage.py` (+8 tests) streams the local ~29 GB FNSPID
+  snapshot read-only and measures the coverage ceiling before touching data --
+  expanding to the wide universe (180 names) lifts 30-day news-flow coverage
+  from 959 to 6,959 panel rows and test positives from 26/202 to 159/202. A
+  parser-control table (raw `Date` year prefixes, no parsing/window) confirms
+  the local snapshot starts in 2009: 2008 has zero articles, so the 2004 window
+  the overlay requests cannot be satisfied by this source (docs/02's 1999-2023
+  is the paper's description, not this snapshot). Coverage numbers are an upper
+  bound: UTC-date granularity vs the builder's midnight `published <= as_of`,
+  and syndicated copies are counted before de-duplication.
+- `scripts/expand_news.py` (+10 tests): re-ingests the local snapshot with the
+  wide overlay into a staged table, reuses the 168,541 existing FinBERT scores
+  verbatim by (ticker, published, title, source), and scores only new rows.
+  Measured: 996,589 raw hits -> 641,014 de-duplicated rows (355,575 syndicated
+  copies dropped), 171 tickers, 2009-05-27..2024-01-09; 155,110 scores reused
+  with exact float equality (max abs diff 0.0), 485,904 newly scored, all
+  641,014 rows scored. Live `news.parquet` changes only on an explicit
+  `--promote`, which keeps `news_pre_wide.parquet` as backup (the earlier
+  promote already occupies `news_unscored.parquet`). Staging/idempotent stages
+  are safe to run in a user PowerShell session.
+- `scripts/verify_news_rebuild.py` (+6 tests): reads the written panel plus a
+  pre-change archive and reports row-set/split/positive preservation, measured
+  `sent_mean_30d` coverage by split and among positives, and any disagreement
+  between `n_news_30d > 0` and a non-null score. The authoritative coverage is
+  the rebuilt panel's columns, not the raw-article ceiling.
+- `scripts/audit_event_increment.py` now records a by-split sentiment coverage
+  table (+2 tests). A column can survive the all-NaN guard yet be almost absent
+  from training positives; without this table a null increment would be
+  misread as "the feature is useless" instead of "the train fold never saw it".
 - `scripts/audit_event_increment.py` + `tests/test_audit_event_increment.py`
   (10 mutation tests): paired within-script audit of whether route-1
   information sources change a structured model's ranking. Three arms (core /
@@ -220,6 +267,53 @@ The dataset schema and the label definitions are versioned separately via the
   and prints the corpus's build-time budget next to the ceiling.
 
 ### Added
+- Route 2 news expansion verdict (docs/14 sections 5-6, docs/09 section 30):
+  the promoted 641,014-row table was rebuilt into the panel (1h04m; the wider
+  news table makes the per-row window scan slower but row set and 370 positives
+  are unchanged). Measured `sent_mean_30d` coverage is 6,957/14,669 rows
+  (47.43%) and 195/370 positives, with `n_news_30d > 0` agreeing on every row;
+  the read-only ceiling 6,959 differs by only the 2 midnight-cutoff rows. The
+  gate's `news_coverage` moves 0.1096 -> 0.6114 (block -> ok); the other three
+  BLOCK items are unchanged, two of them reading the old SFT corpus which this
+  run deliberately did not rebuild. Paired increments remain **all crossing
+  zero** under logistic, hist_gbdt and hist_gbdt-without-2020 (sentiment
+  +0.0010 / +0.0178 / +0.0071 AUC), so a 7x density increase did not produce
+  measurable lift. Train positives see sentiment only 24/154 (15.6%) vs test
+  159/202 (78.7%) -- a null verdict here is about exposure, not proof that
+  sentiment carries no information. Decision: no corpus v4 rebuild, no
+  retrain, no PROMPT_SIGNAL_COLUMNS expansion; the data fix and all scripts
+  are kept. The 2004 window remains impossible with this snapshot (2008 has
+  zero articles). Full suite 711 passed / 1 skipped.
+- Route 2 news expansion, part 1 (branch `feat/event-signal-arm`, docs/14):
+  `scripts/audit_news_coverage.py` (+8 tests) streams the local ~29 GB FNSPID
+  snapshot read-only and measures the coverage ceiling before touching data --
+  expanding to the wide universe (180 names) lifts 30-day news-flow coverage
+  from 959 to 6,959 panel rows and test positives from 26/202 to 159/202. A
+  parser-control table (raw `Date` year prefixes, no parsing/window) confirms
+  the local snapshot starts in 2009: 2008 has zero articles, so the 2004 window
+  the overlay requests cannot be satisfied by this source (docs/02's 1999-2023
+  is the paper's description, not this snapshot). Coverage numbers are an upper
+  bound: UTC-date granularity vs the builder's midnight `published <= as_of`,
+  and syndicated copies are counted before de-duplication.
+- `scripts/expand_news.py` (+10 tests): re-ingests the local snapshot with the
+  wide overlay into a staged table, reuses the 168,541 existing FinBERT scores
+  verbatim by (ticker, published, title, source), and scores only new rows.
+  Measured: 996,589 raw hits -> 641,014 de-duplicated rows (355,575 syndicated
+  copies dropped), 171 tickers, 2009-05-27..2024-01-09; 155,110 scores reused
+  with exact float equality (max abs diff 0.0), 485,904 newly scored, all
+  641,014 rows scored. Live `news.parquet` changes only on an explicit
+  `--promote`, which keeps `news_pre_wide.parquet` as backup (the earlier
+  promote already occupies `news_unscored.parquet`). Staging/idempotent stages
+  are safe to run in a user PowerShell session.
+- `scripts/verify_news_rebuild.py` (+6 tests): reads the written panel plus a
+  pre-change archive and reports row-set/split/positive preservation, measured
+  `sent_mean_30d` coverage by split and among positives, and any disagreement
+  between `n_news_30d > 0` and a non-null score. The authoritative coverage is
+  the rebuilt panel's columns, not the raw-article ceiling.
+- `scripts/audit_event_increment.py` now records a by-split sentiment coverage
+  table (+2 tests). A column can survive the all-NaN guard yet be almost absent
+  from training positives; without this table a null increment would be
+  misread as "the feature is useless" instead of "the train fold never saw it".
 - `scripts/audit_event_increment.py` + `tests/test_audit_event_increment.py`
   (10 mutation tests): paired within-script audit of whether route-1
   information sources change a structured model's ranking. Three arms (core /
@@ -258,6 +352,53 @@ The dataset schema and the label definitions are versioned separately via the
 - `tests/test_probe_train_throughput.py` + 9 tests for the corrected verdict.
 
 ### Added
+- Route 2 news expansion verdict (docs/14 sections 5-6, docs/09 section 30):
+  the promoted 641,014-row table was rebuilt into the panel (1h04m; the wider
+  news table makes the per-row window scan slower but row set and 370 positives
+  are unchanged). Measured `sent_mean_30d` coverage is 6,957/14,669 rows
+  (47.43%) and 195/370 positives, with `n_news_30d > 0` agreeing on every row;
+  the read-only ceiling 6,959 differs by only the 2 midnight-cutoff rows. The
+  gate's `news_coverage` moves 0.1096 -> 0.6114 (block -> ok); the other three
+  BLOCK items are unchanged, two of them reading the old SFT corpus which this
+  run deliberately did not rebuild. Paired increments remain **all crossing
+  zero** under logistic, hist_gbdt and hist_gbdt-without-2020 (sentiment
+  +0.0010 / +0.0178 / +0.0071 AUC), so a 7x density increase did not produce
+  measurable lift. Train positives see sentiment only 24/154 (15.6%) vs test
+  159/202 (78.7%) -- a null verdict here is about exposure, not proof that
+  sentiment carries no information. Decision: no corpus v4 rebuild, no
+  retrain, no PROMPT_SIGNAL_COLUMNS expansion; the data fix and all scripts
+  are kept. The 2004 window remains impossible with this snapshot (2008 has
+  zero articles). Full suite 711 passed / 1 skipped.
+- Route 2 news expansion, part 1 (branch `feat/event-signal-arm`, docs/14):
+  `scripts/audit_news_coverage.py` (+8 tests) streams the local ~29 GB FNSPID
+  snapshot read-only and measures the coverage ceiling before touching data --
+  expanding to the wide universe (180 names) lifts 30-day news-flow coverage
+  from 959 to 6,959 panel rows and test positives from 26/202 to 159/202. A
+  parser-control table (raw `Date` year prefixes, no parsing/window) confirms
+  the local snapshot starts in 2009: 2008 has zero articles, so the 2004 window
+  the overlay requests cannot be satisfied by this source (docs/02's 1999-2023
+  is the paper's description, not this snapshot). Coverage numbers are an upper
+  bound: UTC-date granularity vs the builder's midnight `published <= as_of`,
+  and syndicated copies are counted before de-duplication.
+- `scripts/expand_news.py` (+10 tests): re-ingests the local snapshot with the
+  wide overlay into a staged table, reuses the 168,541 existing FinBERT scores
+  verbatim by (ticker, published, title, source), and scores only new rows.
+  Measured: 996,589 raw hits -> 641,014 de-duplicated rows (355,575 syndicated
+  copies dropped), 171 tickers, 2009-05-27..2024-01-09; 155,110 scores reused
+  with exact float equality (max abs diff 0.0), 485,904 newly scored, all
+  641,014 rows scored. Live `news.parquet` changes only on an explicit
+  `--promote`, which keeps `news_pre_wide.parquet` as backup (the earlier
+  promote already occupies `news_unscored.parquet`). Staging/idempotent stages
+  are safe to run in a user PowerShell session.
+- `scripts/verify_news_rebuild.py` (+6 tests): reads the written panel plus a
+  pre-change archive and reports row-set/split/positive preservation, measured
+  `sent_mean_30d` coverage by split and among positives, and any disagreement
+  between `n_news_30d > 0` and a non-null score. The authoritative coverage is
+  the rebuilt panel's columns, not the raw-article ceiling.
+- `scripts/audit_event_increment.py` now records a by-split sentiment coverage
+  table (+2 tests). A column can survive the all-NaN guard yet be almost absent
+  from training positives; without this table a null increment would be
+  misread as "the feature is useless" instead of "the train fold never saw it".
 - `scripts/audit_event_increment.py` + `tests/test_audit_event_increment.py`
   (10 mutation tests): paired within-script audit of whether route-1
   information sources change a structured model's ranking. Three arms (core /
@@ -427,6 +568,53 @@ on 5 test positives: it is a measurement of the pipeline, not a performance
 claim, and every table that carries it says so.
 
 ### Added
+- Route 2 news expansion verdict (docs/14 sections 5-6, docs/09 section 30):
+  the promoted 641,014-row table was rebuilt into the panel (1h04m; the wider
+  news table makes the per-row window scan slower but row set and 370 positives
+  are unchanged). Measured `sent_mean_30d` coverage is 6,957/14,669 rows
+  (47.43%) and 195/370 positives, with `n_news_30d > 0` agreeing on every row;
+  the read-only ceiling 6,959 differs by only the 2 midnight-cutoff rows. The
+  gate's `news_coverage` moves 0.1096 -> 0.6114 (block -> ok); the other three
+  BLOCK items are unchanged, two of them reading the old SFT corpus which this
+  run deliberately did not rebuild. Paired increments remain **all crossing
+  zero** under logistic, hist_gbdt and hist_gbdt-without-2020 (sentiment
+  +0.0010 / +0.0178 / +0.0071 AUC), so a 7x density increase did not produce
+  measurable lift. Train positives see sentiment only 24/154 (15.6%) vs test
+  159/202 (78.7%) -- a null verdict here is about exposure, not proof that
+  sentiment carries no information. Decision: no corpus v4 rebuild, no
+  retrain, no PROMPT_SIGNAL_COLUMNS expansion; the data fix and all scripts
+  are kept. The 2004 window remains impossible with this snapshot (2008 has
+  zero articles). Full suite 711 passed / 1 skipped.
+- Route 2 news expansion, part 1 (branch `feat/event-signal-arm`, docs/14):
+  `scripts/audit_news_coverage.py` (+8 tests) streams the local ~29 GB FNSPID
+  snapshot read-only and measures the coverage ceiling before touching data --
+  expanding to the wide universe (180 names) lifts 30-day news-flow coverage
+  from 959 to 6,959 panel rows and test positives from 26/202 to 159/202. A
+  parser-control table (raw `Date` year prefixes, no parsing/window) confirms
+  the local snapshot starts in 2009: 2008 has zero articles, so the 2004 window
+  the overlay requests cannot be satisfied by this source (docs/02's 1999-2023
+  is the paper's description, not this snapshot). Coverage numbers are an upper
+  bound: UTC-date granularity vs the builder's midnight `published <= as_of`,
+  and syndicated copies are counted before de-duplication.
+- `scripts/expand_news.py` (+10 tests): re-ingests the local snapshot with the
+  wide overlay into a staged table, reuses the 168,541 existing FinBERT scores
+  verbatim by (ticker, published, title, source), and scores only new rows.
+  Measured: 996,589 raw hits -> 641,014 de-duplicated rows (355,575 syndicated
+  copies dropped), 171 tickers, 2009-05-27..2024-01-09; 155,110 scores reused
+  with exact float equality (max abs diff 0.0), 485,904 newly scored, all
+  641,014 rows scored. Live `news.parquet` changes only on an explicit
+  `--promote`, which keeps `news_pre_wide.parquet` as backup (the earlier
+  promote already occupies `news_unscored.parquet`). Staging/idempotent stages
+  are safe to run in a user PowerShell session.
+- `scripts/verify_news_rebuild.py` (+6 tests): reads the written panel plus a
+  pre-change archive and reports row-set/split/positive preservation, measured
+  `sent_mean_30d` coverage by split and among positives, and any disagreement
+  between `n_news_30d > 0` and a non-null score. The authoritative coverage is
+  the rebuilt panel's columns, not the raw-article ceiling.
+- `scripts/audit_event_increment.py` now records a by-split sentiment coverage
+  table (+2 tests). A column can survive the all-NaN guard yet be almost absent
+  from training positives; without this table a null increment would be
+  misread as "the feature is useless" instead of "the train fold never saw it".
 - `scripts/audit_event_increment.py` + `tests/test_audit_event_increment.py`
   (10 mutation tests): paired within-script audit of whether route-1
   information sources change a structured model's ranking. Three arms (core /
@@ -539,6 +727,53 @@ contract and a runnable offline pipeline. It does **not** yet contain real-data
 results, and no claim of predictive skill on real companies is made.
 
 ### Added
+- Route 2 news expansion verdict (docs/14 sections 5-6, docs/09 section 30):
+  the promoted 641,014-row table was rebuilt into the panel (1h04m; the wider
+  news table makes the per-row window scan slower but row set and 370 positives
+  are unchanged). Measured `sent_mean_30d` coverage is 6,957/14,669 rows
+  (47.43%) and 195/370 positives, with `n_news_30d > 0` agreeing on every row;
+  the read-only ceiling 6,959 differs by only the 2 midnight-cutoff rows. The
+  gate's `news_coverage` moves 0.1096 -> 0.6114 (block -> ok); the other three
+  BLOCK items are unchanged, two of them reading the old SFT corpus which this
+  run deliberately did not rebuild. Paired increments remain **all crossing
+  zero** under logistic, hist_gbdt and hist_gbdt-without-2020 (sentiment
+  +0.0010 / +0.0178 / +0.0071 AUC), so a 7x density increase did not produce
+  measurable lift. Train positives see sentiment only 24/154 (15.6%) vs test
+  159/202 (78.7%) -- a null verdict here is about exposure, not proof that
+  sentiment carries no information. Decision: no corpus v4 rebuild, no
+  retrain, no PROMPT_SIGNAL_COLUMNS expansion; the data fix and all scripts
+  are kept. The 2004 window remains impossible with this snapshot (2008 has
+  zero articles). Full suite 711 passed / 1 skipped.
+- Route 2 news expansion, part 1 (branch `feat/event-signal-arm`, docs/14):
+  `scripts/audit_news_coverage.py` (+8 tests) streams the local ~29 GB FNSPID
+  snapshot read-only and measures the coverage ceiling before touching data --
+  expanding to the wide universe (180 names) lifts 30-day news-flow coverage
+  from 959 to 6,959 panel rows and test positives from 26/202 to 159/202. A
+  parser-control table (raw `Date` year prefixes, no parsing/window) confirms
+  the local snapshot starts in 2009: 2008 has zero articles, so the 2004 window
+  the overlay requests cannot be satisfied by this source (docs/02's 1999-2023
+  is the paper's description, not this snapshot). Coverage numbers are an upper
+  bound: UTC-date granularity vs the builder's midnight `published <= as_of`,
+  and syndicated copies are counted before de-duplication.
+- `scripts/expand_news.py` (+10 tests): re-ingests the local snapshot with the
+  wide overlay into a staged table, reuses the 168,541 existing FinBERT scores
+  verbatim by (ticker, published, title, source), and scores only new rows.
+  Measured: 996,589 raw hits -> 641,014 de-duplicated rows (355,575 syndicated
+  copies dropped), 171 tickers, 2009-05-27..2024-01-09; 155,110 scores reused
+  with exact float equality (max abs diff 0.0), 485,904 newly scored, all
+  641,014 rows scored. Live `news.parquet` changes only on an explicit
+  `--promote`, which keeps `news_pre_wide.parquet` as backup (the earlier
+  promote already occupies `news_unscored.parquet`). Staging/idempotent stages
+  are safe to run in a user PowerShell session.
+- `scripts/verify_news_rebuild.py` (+6 tests): reads the written panel plus a
+  pre-change archive and reports row-set/split/positive preservation, measured
+  `sent_mean_30d` coverage by split and among positives, and any disagreement
+  between `n_news_30d > 0` and a non-null score. The authoritative coverage is
+  the rebuilt panel's columns, not the raw-article ceiling.
+- `scripts/audit_event_increment.py` now records a by-split sentiment coverage
+  table (+2 tests). A column can survive the all-NaN guard yet be almost absent
+  from training positives; without this table a null increment would be
+  misread as "the feature is useless" instead of "the train fold never saw it".
 - `scripts/audit_event_increment.py` + `tests/test_audit_event_increment.py`
   (10 mutation tests): paired within-script audit of whether route-1
   information sources change a structured model's ranking. Three arms (core /
