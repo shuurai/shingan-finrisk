@@ -568,3 +568,37 @@ between `n_news_30d > 0` and a non-null score. The raw-article ceiling from
 The train/test coverage split in its output is the exposure check for the
 paired-increment verdict: if train positives rarely have a score while test
 positives usually do, a null increment is about exposure, not about the signal.
+
+## serve_model_ui.py -- a predefined form for the trained adapter
+
+Local test bench for inspecting input/output, not a risk product (docs/15). It
+reproduces the frozen v3 chat contract verbatim (12 PROMPT_SIGNAL_COLUMNS,
+SYSTEM_PROMPT, truncate_context with the 5,982-char budget, pin_signals=True),
+scores the submitted prompt with the 4-bit Qwen3-14B LoRA adapter, and shows the
+raw generation, its parse result, model identity and citation resolution. A
+fixed banner states the project's negative verdict (LoRA test AUC 0.5209, below
+every model-free baseline) so an output can never be mistaken for an assessment.
+
+No new dependency: the machine has no GGUF and no web framework, so this uses
+the existing transformers/peft/bitsandbytes stack and the standard-library
+http.server. Loading 14B weights happens lazily on the first inference; the
+zero_shot arm disables the adapter on the very same loaded weights.
+
+```powershell
+.venv\Scripts\python.exe -u scripts\serve_model_ui.py --port 7860
+.venv\Scripts\python.exe -u scripts\serve_model_ui.py --smoke
+.venv\Scripts\python.exe scripts\serve_model_ui.py --self-check
+.venv\Scripts\python.exe scripts\serve_model_ui.py --render-only --input form.json --out prompt.txt
+.venv\Scripts\python.exe scripts\serve_model_ui.py --dump-samples samples.json
+```
+
+Open http://127.0.0.1:7860/ . --self-check / --render-only / --dump-samples never
+import torch, so the contract can be verified without a GPU. --smoke writes
+artifacts/audit/model_ui_smoke.json (gitignored, so the numbers are recorded in
+docs/15). Three one-click samples come from real panel rows; the 2008 positive
+has zero news items because the local snapshot starts in 2009 (docs/14), and the
+form shows that empty NEWS block rather than inventing an article.
+
+Long first loads are safest in your own PowerShell -- WorkBuddy logout kills
+background shells. Single generation takes roughly 50-70 s; the two-arm
+comparison roughly 2 minutes.

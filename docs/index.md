@@ -33,6 +33,7 @@
 | [12 文本臂终局结论](12-text-arm-closure.md) | **结案**：F1/F3 证伪成立（宽池 202 正样本，文本臂无增量、LLM 不如词袋）、F2 未测量；根因链与可引用结论、复现命令 | 想知道项目结论是什么、为什么停止文本臂投入的人 |
 | [13 事件特征与新闻 sentiment](13-filing-events.md) | 路线①第一批信息源：`filing_events` 6 列 + FinBERT 接通 `sent_mean_30d`；**增量判决**：三种配对对照全跨零、2020 占 68.3% 正样本解释 test 0.74，停止 GPU 投入 | 想知道天花板要怎么抬、第一批新信息源测出了什么的人 |
 | [14 路线②新闻补采](14-news-expansion.md) | **已结案**：本地 29 GB FNSPID 快照从 34 家扩到 180 家，实测覆盖 959→6,957 行（47.4%）、test 正样本 26/202→159/202；**三配置配对增量仍全部跨零**（密度不是约束）；2008 零篇=硬上限，2004 起做不到 | 想知道新闻密度能抬多少、为什么补了 7 倍仍无增量的人 |
+| [15 模型输入/输出测试台](15-model-test-ui.md) | 预定义表单 + 本地界面，逐字复刻冻结 v3 的 prompt 契约，用已训练 adapter 真实推理；raw/解析/模型身份/引用可追溯性并排显示。**只检查链路，不构成风险判断**（横幅直写 AUC 0.5209） | 想亲手提交输入、看模型原样输出与引用是否编造的人 |
 | [ADR-0001](adr/0001-project-name.md) | 项目命名决策记录 | — |
 | [ADR-0002](adr/0002-training-stack-windows.md) | cu128/Blackwell 与训练栈选择（TRL+PEFT+bitsandbytes） | — |
 | [ADR-0003](adr/0003-dual-track-over-single-lora.md) | 为什么拒绝"单一 LoRA 吞下全部输入" | — |
@@ -55,6 +56,7 @@
 | **文本臂终局结论**（docs/12） | **已结案（2026-11-29）** | 真实宽池 test 202 正样本上 F1/F3 证伪成立：LLM 文本轨无增量、不如词袋；权威判决见 [12](12-text-arm-closure.md)。下表逐组件的旧状态若与本行冲突，以本行为准 |
 | **路线①信息源（docs/13）** | **第一批已结案（2026-11-29）** | 分支 `feat/event-signal-arm`：`filing_events` + FinBERT sentiment 已落地面板（行集不变、门禁 4→3），但三种配对对照（含去 2020）**增量全部跨零**；2020 占 test 正样本 68.3% 是单变量 0.74 的全部来源。不重建语料 v4、不重训；后续 ②新闻补采已执行并结案（见下行 / [14](14-news-expansion.md)，零增量），③改标签仍未启动 |
 | **路线②新闻补采（docs/14）** | **已结案（2026-11-30）** | 本地 29 GB 快照从 34 家扩到 180 家，641,014 行落表、旧 sentiment 逐值复用；实测覆盖 959→6,957 行（47.4%）、test 正样本 26/202→159/202，`news_coverage` 门禁转 ok。**但三配置配对增量仍全部跨零——密度不是约束**；2008 零篇=硬上限，「2004 起」需换数据源。见 [14](14-news-expansion.md) |
+| **模型输入/输出测试台（docs/15）** | **已实现·已实测（2026-11-30）** | 预定义表单逐字复刻冻结 v3 契约（system SHA 与 SFT 一致），现有栈 + 标准库 HTTP server 零新依赖；真实 GPU 冒烟 adapter 0.0 / zero_shot 0.75，citation 抓到 adapter 编造 accession。**只检查链路，不改变 AUC 0.5209 的结案结论**；未重建语料、未重训、未改 12 列契约。见 [15](15-model-test-ui.md) |
 | 包结构 / `pyproject.toml` / `src/shingan/` 模块划分 | 已实现·已验证 | hatchling，版本单一来源于 `src/shingan/__about__.py` |
 | CLI 命令面（`doctor` / `data` / `train` / `eval` / `demo` / `publish`） | 已实现·已验证 | 见 `src/shingan/cli.py`，Typer + Rich |
 | 合成数据生成器（`data/synthetic.py`） | 已实现·已验证 | 确定性、离线，`shingan data synth` |

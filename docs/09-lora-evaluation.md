@@ -2935,3 +2935,42 @@ sentiment）/ core_sent / core_sent_events。
   剩余仅 ③改标签（历史不可比）或换 2004+ 新闻源（需联网、新立项），
   均需显式拍板，本轮未启动。详见 docs/14 §5/§6。
 * **测试**：三个新脚本 24 条 + 增量审计补 2 条；全套 711 passed / 1 skipped。
+
+## 31. 模型输入/输出测试台：链路可检查，不是能力翻案（2026-11-30）
+
+分支 `feat/event-signal-arm`。用户要从之前挂起的请求里继续：做一个预定义表单
+界面测「我的模型」的输入输出。权威记录见 **docs/15-model-test-ui.md**；此处只记台账要点。
+
+* **架构由探查事实定，不是选型偏好**：本机 `C:\llama.cpp` 是 binary-only 且全盘
+  **0 个 GGUF**；`.venv` 里 fastapi/flask/gradio/streamlit/uvicorn 全无（只有 jinja2）；
+  但 transformers/peft/bitsandbytes 齐全、HF 缓存 29.55 GB、两个 adapter 各 167.82 MB
+  自带 tokenizer、GPU 空闲。→ 走现有栈 + 标准库 `http.server`，**零下载零新依赖**。
+  走 llama.cpp 得先合并 LoRA 再量化，产出的是另一份权重，不等于「我的模型」。
+* **契约逐字同源（实测）**：界面 import `PROMPT_SIGNAL_COLUMNS` / `SYSTEM_PROMPT` /
+  `PromptContext` / `truncate_context` / `build_chat_messages`，预算 5,982、
+  `pin_signals=True`；`--self-check` 的 system SHA-256 与冻结的
+  `sft_stage2_wide_seq4096_v3/train.jsonl` 第一行 system turn **逐字相同**
+  （`ae84f329…`），user turn 五块齐全。推理参数同 `eval lora`：greedy /
+  512 tokens / no-thinking / 4-bit NF4；解析器复用 `score_generation`，
+  引用审计复用 `citation_summary`——都不写第二套。
+* **诚实性即交付物**：顶部横幅直写 test AUC **0.5209** 与全部无模型基线；
+  raw/parsed 分栏，解析失败 score 保持 `None` + reason，绝不默认 0.0；
+  模型身份（权重 SHA、语料、量化、tokenizer 来源）随结果返回；
+  `zero_shot` 臂用 `PeftModel.disable_adapter()` 在**同一份已加载权重**上切换。
+* **真实 GPU 冒烟**（`--smoke`，产物 `artifacts/audit/model_ui_smoke.json`）：
+  443/443 分片加载约 30 s，adapter **0.0** (49.6 s) / zero_shot **0.75** (67.0 s)，
+  两臂均解析成功，两次运行可复现。citation 审计抓到 adapter 唯一 1 条证据引用
+  **unresolved**（`10-K:2020-02-21:Item 1A:0000045012-20-000018`，表单没有该
+  accession），其 `reasons` 还声称 `source: price_panel`（本次表单没有 price panel）；
+  zero_shot 5 条 evidence 全是 `structured:xxx`（按定义计 non-document）。
+  **单个样例的一次生成不是性能结论**，不改变 §27.16 的结案。
+* **边界**：`citation_summary` 只查 evidence 的 `source_ref`，不查 `reasons` 文本
+  （price_panel 那条是人工读 raw 发现，界面不会自动标红）；zero_shot 是同进程关闭
+  adapter，不等价于 `eval lora --mode both` 的独立加载记录。本轮**未重建 SFT 语料、
+  未重训、未改 `PROMPT_SIGNAL_COLUMNS`**。
+* **交付**：`scripts/serve_model_ui.py` + `scripts/model_ui.html` + 28 条测试
+  （含 disable_adapter 的 mutation 断言、citation 编造引用断言、HTTP 层不加载模型断言）；
+  `--self-check` / `--render-only` / `--dump-samples` / `--smoke` 四个 CLI 入口。
+* **另发现（本轮未动）**：`CHANGELOG.md` 有 5 个 `### Added`，历史 PowerShell 全量
+  `Replace` 把 Route 1 / Route 2 / increment 等条目复制到了每个版本段（854 行）。
+  本轮新条目只精确插入到 Unreleased 一处，历史重复留待单独整理。

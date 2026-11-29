@@ -25,6 +25,29 @@ The dataset schema and the label definitions are versioned separately via the
   closure verdict.
 
 ### Added
+- Local model test bench with a predefined form (docs/15, branch
+  feat/event-signal-arm): scripts/serve_model_ui.py + scripts/model_ui.html +
+  tests/test_serve_model_ui.py (28 tests). It serves a form reproducing the
+  frozen v3 SFT chat contract verbatim (12 PROMPT_SIGNAL_COLUMNS, SYSTEM_PROMPT,
+  truncate_context with the 5,982-character training budget, pin_signals=True),
+  scores the submitted prompt with the trained 4-bit Qwen3-14B LoRA adapter, and
+  shows the raw generation, its parse result, model identity (weights SHA-256,
+  quantisation, tokenizer source, training corpus) and citation resolution side
+  by side. --smoke loads the model once and scores both adapter and zero_shot
+  arms in the same process (the latter via PeftModel.disable_adapter),
+  --render-only / --self-check verify the contract without a GPU, --dump-samples
+  rebuilds the three real panel samples. No new dependency: the machine has no
+  GGUF and no web framework, so this uses the existing transformers/peft/
+  bitsandbytes stack and the standard-library http.server; llama.cpp would
+  require quantising a different set of weights first. The page carries a fixed
+  banner stating the project negative verdict (LoRA test AUC 0.5209, below every
+  model-free baseline) and never presents an output as a risk assessment. Real
+  GPU smoke (2026-11-30, artifacts/audit/model_ui_smoke.json): adapter score 0.0
+  vs zero_shot 0.75 on the same prompt, both parsed; the adapter single evidence
+  citation was unresolved (fabricated accession), 5 zero-shot citations were
+  structured non-document. One sample is not a performance result. The SFT
+  corpus was not rebuilt, nothing was retrained, and PROMPT_SIGNAL_COLUMNS was
+  not changed.
 - Route 2 news expansion verdict (docs/14 sections 5-6, docs/09 section 30):
   the promoted 641,014-row table was rebuilt into the panel (1h04m; the wider
   news table makes the per-row window scan slower but row set and 370 positives

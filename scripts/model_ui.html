@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shingan · 模型输入/输出测试台</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #1c2430; --muted: #5b6675;
+    --line: #d9dee6; --accent: #2167ae; --accent-soft: #eaf2fb;
+    --warn-bg: #fff5e6; --warn-line: #e8a33d; --warn-ink: #6b4300;
+    --ok: #1f7a4d; --bad: #b4232a; --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 14px/1.55 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+  header { background: var(--panel); border-bottom: 1px solid var(--line);
+           padding: 14px 22px; display: flex; align-items: baseline; gap: 14px; }
+  header h1 { margin: 0; font-size: 17px; letter-spacing: .02em; }
+  header .sub { color: var(--muted); font-size: 12px; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 18px 22px 60px; }
+  .banner { background: var(--warn-bg); border: 1px solid var(--warn-line);
+            color: var(--warn-ink); border-radius: 8px; padding: 12px 16px; margin-bottom: 18px; }
+  .banner b { display: block; margin-bottom: 4px; }
+  .banner code { font-family: var(--mono); font-size: 12px; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+  @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+          padding: 16px 18px; margin-bottom: 18px; }
+  .card h2 { margin: 0 0 12px; font-size: 14px; font-weight: 600; }
+  .card h3 { margin: 18px 0 8px; font-size: 12px; font-weight: 600;
+             color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; }
+  .f { display: flex; flex-direction: column; gap: 4px; min-width: 118px; flex: 1 1 140px; }
+  .f.wide { flex-basis: 100%; }
+  label { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+  input, select, textarea { width: 100%; border: 1px solid var(--line); border-radius: 5px;
+          padding: 6px 8px; font: 13px var(--mono); color: var(--ink); background: #fff; }
+  input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent-soft);
+          border-color: var(--accent); }
+  textarea { resize: vertical; min-height: 62px; line-height: 1.5; }
+  input[readonly] { background: #f2f4f7; color: var(--muted); }
+  .btn { border: 1px solid var(--accent); background: var(--accent); color: #fff;
+         border-radius: 5px; padding: 8px 15px; font-size: 13px; cursor: pointer; }
+  .btn:hover { filter: brightness(1.08); }
+  .btn[disabled] { opacity: .55; cursor: wait; }
+  .btn.secondary { background: #fff; color: var(--accent); }
+  .btn.ghost { background: #fff; color: var(--muted); border-color: var(--line); }
+  .btn.small { padding: 4px 9px; font-size: 11px; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; margin-bottom: 12px; }
+  .status { font-size: 12px; color: var(--muted); margin-left: auto; font-family: var(--mono); }
+  .status.busy { color: var(--accent); }
+  .doc { border: 1px dashed var(--line); border-radius: 6px; padding: 10px; margin-bottom: 8px; }
+  .doc .row { gap: 8px 10px; }
+  .doc .f { min-width: 88px; flex: 1 1 100px; }
+  .doc .del { align-self: flex-start; }
+  pre { background: #f4f6f9; border: 1px solid var(--line); border-radius: 6px;
+        padding: 10px 12px; font: 12px/1.55 var(--mono); white-space: pre-wrap;
+        word-break: break-word; max-height: 340px; overflow: auto; margin: 0; }
+  .kv { display: grid; grid-template-columns: 140px 1fr; gap: 4px 12px;
+        font: 12px var(--mono); }
+  .kv .k { color: var(--muted); }
+  .pill { display: inline-block; border-radius: 4px; padding: 1px 7px; font-size: 11px;
+          font-family: var(--mono); }
+  .pill.ok { background: #e7f5ec; color: var(--ok); }
+  .pill.bad { background: #fdeaea; color: var(--bad); }
+  .pill.none { background: #eef0f3; color: var(--muted); }
+  .note { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+  details { margin-top: 10px; }
+  summary { cursor: pointer; font-size: 12px; color: var(--accent); }
+  .score { font: 26px var(--mono); font-weight: 600; }
+  .score.none { color: var(--muted); }
+  .arm { border-left: 3px solid var(--accent); padding-left: 12px; margin-bottom: 16px; }
+  .arm.zero { border-left-color: #8a94a3; }
+  .err { background: #fdeaea; border: 1px solid #e6a3a6; color: var(--bad);
+         border-radius: 6px; padding: 10px 12px; font: 12px var(--mono); white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Shingan · 模型输入/输出测试台</h1>
+  <span class="sub">Qwen3-14B + LoRA · 训练契约逐字复刻 · 研究用途</span>
+</header>
+<div class="wrap">
+
+  <div class="banner" id="banner">
+    <b>⚠ 这是输入/输出契约检查工具，不是可用的风险评估模型。</b>
+    <span id="bannerText">正在读取项目结论…</span>
+  </div>
+
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h2>预定义表单</h2>
+        <div class="toolbar">
+          <select id="sampleSelect" style="flex:1 1 220px"><option value="">— 选择预置样例 —</option></select>
+          <button class="btn secondary small" id="loadSample">载入样例</button>
+          <button class="btn ghost small" id="clearForm">清空</button>
+          <span class="status" id="status">就绪</span>
+        </div>
+
+        <h3>任务（训练契约固定）</h3>
+        <div class="row">
+          <div class="f"><label>as_of</label><input type="date" id="as_of" value="2020-02-21"></div>
+          <div class="f"><label>label</label><input id="label" value="tail_risk" readonly></div>
+          <div class="f"><label>horizon_days</label><input id="horizon_days" value="30" readonly></div>
+        </div>
+
+        <h3>STRUCTURED_SIGNALS（12 列，留空 = 该信号缺席）</h3>
+        <div class="row" id="signals"></div>
+
+        <h3>FILING_EXCERPTS</h3>
+        <div id="filings"></div>
+        <button class="btn ghost small" id="addFiling">+ 添加 filing 片段</button>
+
+        <h3>NEWS</h3>
+        <div id="news"></div>
+        <button class="btn ghost small" id="addNews">+ 添加新闻</button>
+
+        <div style="margin-top:18px; display:flex; gap:9px; flex-wrap:wrap">
+          <button class="btn" id="runBtn">运行推理</button>
+          <button class="btn secondary" id="compareBtn">adapter + zero_shot 对照</button>
+          <button class="btn ghost" id="renderBtn">仅渲染 prompt（不加载模型）</button>
+        </div>
+        <p class="note">推理参数与 <code>eval lora</code> 一致：greedy / max_new_tokens=512 / no-thinking / 4-bit NF4。首次运行需加载 14B 权重（约 1 分钟）；单次生成约 50–70 秒，两臂对照约 2 分钟。结果含引用可追溯性检查（复用 <code>citation_summary</code>）。</p>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>结果</h2>
+        <div id="result"><p class="note">尚未运行。选择样例后点「运行推理」。</p></div>
+      </div>
+
+      <div class="card">
+        <h2>本次发送的 prompt</h2>
+        <div class="kv" id="promptMeta"></div>
+        <details open><summary>展开 user / system 原文</summary>
+          <pre id="promptText">—</pre>
+        </details>
+      </div>
+
+      <div class="card">
+        <h2>模型身份</h2>
+        <div class="kv" id="identity"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let CONFIG = null;
+
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+
+function status(text, busy) {
+  const s = $('status');
+  s.textContent = text;
+  s.className = 'status' + (busy ? ' busy' : '');
+}
+
+function field(parent, name, value, type, readonly) {
+  const f = el('div', 'f');
+  const l = el('label', null, name);
+  const i = document.createElement(type === 'textarea' ? 'textarea' : 'input');
+  if (type !== 'textarea') i.type = type || 'text';
+  i.dataset.name = name;
+  if (value !== null && value !== undefined) i.value = value;
+  if (readonly) { i.readOnly = true; i.classList.add('ro'); }
+  f.append(l, i);
+  parent.append(f);
+  return i;
+}
+
+function docBlock(container, kind, data) {
+  const box = el('div', 'doc');
+  const row1 = el('div', 'row');
+  const inputs = {};
+  if (kind === 'filing') {
+    inputs.doc_type = field(row1, 'doc_type', data?.doc_type ?? '10-K');
+    inputs.filed = field(row1, 'filed', data?.filed ?? $('as_of').value, 'date');
+    inputs.section = field(row1, 'section', data?.section ?? 'Item 1A');
+  } else {
+    inputs.published = field(row1, 'published', data?.published ?? $('as_of').value, 'date');
+    inputs.source = field(row1, 'source', data?.source ?? 'reuters');
+    inputs.title = field(row1, 'title', data?.title ?? '');
+  }
+  const del = el('button', 'btn ghost small del', '删除');
+  del.onclick = () => box.remove();
+  row1.append(del);
+  const row2 = el('div', 'row');
+  inputs.text = field(row2, kind === 'filing' ? 'text' : 'body', data?.text ?? data?.body ?? '', 'textarea');
+  inputs.text.classList.add('wide');
+  box.append(row1, row2);
+  box._inputs = inputs;
+  container.append(box);
+  return box;
+}
+
+function collectDocs(container, kind) {
+  return [...container.querySelectorAll('.doc')].map((box) => {
+    const g = (n) => box._inputs[n].value;
+    if (kind === 'filing') {
+      return {doc_type: g('doc_type'), filed: g('filed'), section: g('section'), text: g('text')};
+    }
+    return {published: g('published'), source: g('source'), title: g('title'), body: g('body')};
+  }).filter((d) => (kind === 'filing' ? d.text.trim() : d.title.trim()));
+}
+
+function buildSignals(grid, columns, values) {
+  grid.innerHTML = '';
+  columns.forEach((c) => {
+    const f = el('div', 'f');
+    f.append(el('label', null, c));
+    const i = el('input');
+    i.type = 'text';
+    i.dataset.signal = c;
+    i.value = values && values[c] !== null && values[c] !== undefined ? values[c] : '';
+    f.append(i);
+    grid.append(f);
+  });
+}
+
+function readForm() {
+  const signals = {};
+  $('signals').querySelectorAll('input[data-signal]').forEach((i) => {
+    const v = i.value.trim();
+    if (v === '') { signals[i.dataset.signal] = null; return; }
+    const n = Number(v);
+    signals[i.dataset.signal] = Number.isFinite(n) ? n : v;
+  });
+  return {
+    as_of: $('as_of').value,
+    label: $('label').value,
+    horizon_days: Number($('horizon_days').value),
+    signals,
+    filings: collectDocs($('filings'), 'filing'),
+    news: collectDocs($('news'), 'news'),
+  };
+}
+
+function applyForm(form) {
+  $('as_of').value = form.as_of || '2020-02-21';
+  $('horizon_days').value = form.horizon_days ?? 30;
+  buildSignals($('signals'), CONFIG.signal_columns, form.signals || {});
+  $('filings').innerHTML = '';
+  (form.filings || []).forEach((d) => docBlock($('filings'), 'filing', d));
+  $('news').innerHTML = '';
+  (form.news || []).forEach((d) => docBlock($('news'), 'news', d));
+}
+
+function renderMeta(meta) {
+  const kv = $('promptMeta');
+  kv.innerHTML = '';
+  Object.entries(meta).forEach(([k, v]) => {
+    if (k === 'prompt_text') return;
+    kv.append(el('div', 'k', k), el('div', null, String(v)));
+  });
+  $('promptText').textContent = meta.prompt_text ?? '—';
+}
+
+function renderIdentity(id) {
+  const kv = $('identity');
+  kv.innerHTML = '';
+  if (!id) { kv.append(el('div', 'k', 'model'), el('div', null, '未加载')); return; }
+  Object.entries(id).forEach(([k, v]) => {
+    if (k === 'adapter' && v) {
+      kv.append(el('div', 'k', 'adapter'), el('div', null, v.directory ?? ''));
+      kv.append(el('div', 'k', 'weights_sha256'), el('div', null, v.weights_sha256 ?? ''));
+      kv.append(el('div', 'k', 'weights_bytes'), el('div', null, String(v.weights_bytes ?? '')));
+    } else if (v !== null && typeof v !== 'object') {
+      kv.append(el('div', 'k', k), el('div', null, String(v)));
+    }
+  });
+}
+
+function armHtml(r) {
+  const isZero = r.arm === 'zero_shot';
+  const wrap = el('div', 'arm' + (isZero ? ' zero' : ''));
+  const title = el('h3', null, isZero ? 'zero_shot（同一模型，adapter 关闭）' : 'adapter');
+  wrap.append(title);
+  const s = r.parsed && r.parsed.score !== null && r.parsed.score !== undefined;
+  const score = el('div', 'score' + (s ? '' : ' none'), s ? String(r.parsed.score) : 'None');
+  wrap.append(score);
+  const p = el('div', 'kv');
+  const c = r.citation || {};
+  const rows = [
+    ['parse', r.parse_ok ? 'ok' : 'rejected'],
+    ['parse_reason', r.parse_reason || '—'],
+    ['severity', r.parsed?.severity ?? '—'],
+    ['label', r.parsed?.label ?? '—'],
+    ['horizon_days', r.parsed?.horizon_days ?? '—'],
+    ['citations', `${c.n_resolved ?? 0}/${c.n_citations ?? 0} resolved · ${c.n_unresolved ?? 0} unresolved · ${c.n_non_document ?? 0} non-document`],
+    ['elapsed_s', r.elapsed_s ?? '—'],
+    ['raw_chars', (r.raw || '').length],
+  ];
+  rows.forEach(([k, v]) => p.append(el('div', 'k', k), el('div', null, String(v))));
+  wrap.append(p);
+  if (c.n_unresolved) {
+    wrap.append(el('h3', null, '未解析引用（prompt 中不存在该文档）'));
+    wrap.append(el('pre', null, JSON.stringify(c.unresolved, null, 2)));
+  }
+  wrap.append(el('h3', null, 'raw output（原样，未做任何默认值填充）'));
+  wrap.append(el('pre', null, r.raw || '(empty)'));
+  if (r.parsed?.reasons?.length) {
+    wrap.append(el('h3', null, 'reasons'));
+    wrap.append(el('pre', null, JSON.stringify(r.parsed.reasons, null, 2)));
+  }
+  if (r.parsed?.evidence?.length) {
+    wrap.append(el('h3', null, 'evidence'));
+    wrap.append(el('pre', null, JSON.stringify(r.parsed.evidence, null, 2)));
+  }
+  return wrap;
+}
+
+async function post(path, body) {
+  const res = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                 body: JSON.stringify(body)});
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+  return data;
+}
+
+async function run(path, extra) {
+  const all = [$('runBtn'), $('compareBtn'), $('renderBtn')];
+  all.forEach((b) => b.disabled = true);
+  status('请求中…', true);
+  $('result').innerHTML = '';
+  try {
+    const payload = {...readForm(), ...(extra || {})};
+    const data = await post(path, payload);
+    renderMeta(data.prompt_meta || {});
+    renderIdentity(data.identity);
+    const box = $('result');
+    if (data.error) { box.append(el('div', 'err', data.error)); return; }
+    (data.arms || []).forEach((a) => box.append(armHtml(a)));
+    if (!(data.arms || []).length) box.append(el('p', 'note', '仅渲染 prompt：未加载模型、未生成输出。'));
+    if (data.baseline_note) box.append(el('p', 'note', data.baseline_note));
+    status('完成', false);
+  } catch (e) {
+    $('result').append(el('div', 'err', String(e)));
+    status('失败', false);
+  } finally {
+    all.forEach((b) => b.disabled = false);
+  }
+}
+
+async function init() {
+  const cfg = await (await fetch('/api/config')).json();
+  CONFIG = cfg;
+  $('bannerText').innerHTML = cfg.honesty_banner_html;
+  const sel = $('sampleSelect');
+  cfg.samples.forEach((s, i) => {
+    const o = el('option', null, s.title);
+    o.value = String(i);
+    sel.append(o);
+  });
+  buildSignals($('signals'), cfg.signal_columns, cfg.samples[0]?.form?.signals || {});
+  $('horizon_days').value = cfg.horizon_days;
+  if (cfg.samples.length) applyForm(cfg.samples[0].form);
+  renderIdentity(cfg.identity);
+  const st = await (await fetch('/api/status')).json();
+  status(st.model_loaded ? '模型已加载' : '模型未加载（首次推理时加载）', false);
+}
+
+$('loadSample').onclick = () => {
+  const i = $('sampleSelect').value;
+  if (i === '') return;
+  applyForm(CONFIG.samples[Number(i)].form);
+  status('已载入样例：' + CONFIG.samples[Number(i)].title, false);
+};
+$('clearForm').onclick = () => {
+  $('signals').querySelectorAll('input').forEach((i) => i.value = '');
+  $('filings').innerHTML = ''; $('news').innerHTML = '';
+  status('已清空', false);
+};
+$('addFiling').onclick = () => docBlock($('filings'), 'filing', null);
+$('addNews').onclick = () => docBlock($('news'), 'news', null);
+$('runBtn').onclick = () => run('/api/run', {arms: ['adapter']});
+$('compareBtn').onclick = () => run('/api/run', {arms: ['adapter', 'zero_shot']});
+$('renderBtn').onclick = () => run('/api/render', {});
+init();
+</script>
+</body>
+</html>
