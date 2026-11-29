@@ -49,7 +49,7 @@ DataSourceName = Literal[
     "prices_yfinance",
     "prices_stooq",
 ]
-FeatureGroupName = Literal["ratios", "technical", "text_counts"]
+FeatureGroupName = Literal["ratios", "technical", "text_counts", "filing_events"]
 
 # Typed defaults. Spelled as module-level tuples rather than inline literals so
 # that ``default_factory=list(_DEFAULT_TARGETS)`` keeps the element type: an
@@ -57,7 +57,7 @@ FeatureGroupName = Literal["ratios", "technical", "text_counts"]
 # validation of the declared ``list[RiskLabelName]``.
 _DEFAULT_TARGETS: tuple[RiskLabelName, ...] = ("default_risk", "fraud_risk", "tail_risk")
 _DEFAULT_SOURCES: tuple[DataSourceName, ...] = ("synthetic",)
-_DEFAULT_FEATURE_GROUPS: tuple[FeatureGroupName, ...] = ("ratios", "technical", "text_counts")
+_DEFAULT_FEATURE_GROUPS: tuple[FeatureGroupName, ...] = ("ratios", "technical", "text_counts", "filing_events")
 
 #: Files that make up the default configuration, in merge order. Later files win.
 DEFAULT_CONFIG_FILES: tuple[str, ...] = (

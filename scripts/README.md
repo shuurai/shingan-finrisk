@@ -120,6 +120,8 @@ displayed value and a judgement that can disagree is the failure mode they exist
 | `compare_sft_corpora.py` | Are two SFT corpora byte-identical, and if not, which measurements moved? |
 | `build_balanced_corpus.py` | Oversample positives to a target share without touching labels, signals or the prompt contract; writes an audited manifest with measured (not formula-derived) share. |
 | `measure_text_upper_bound.py` | Does the filing text hold more extractable ranking signal than the published TF-IDF baseline? 11 variants on the same split, selected on valid, paired bootstrap on test. |
+| `audit_filing_events.py` | Do the filing-event features have coverage and univariate separation, and how much do the "new"/delta columns add over the level columns they were derived from? |
+| `compute_news_sentiment.py` | Score the news table with FinBERT and fill the null `sentiment` column; `--promote` swaps it in with an unscored backup and a manifest. |
 
 Two conventions they share, both learned the hard way:
 
@@ -451,3 +453,35 @@ one contract. The default is `--no-pin-signals` (byte-identical to history).
 (172 characters of fixed scaffolding are subtracted before comparing against the
 budget), per-file SHA-256 and the recorded `prompt_contract`. A corpus with no
 recorded contract stays `not measured`. See docs/09 sections 27.13 and 27.14.
+
+
+## audit_filing_events.py
+
+Coverage, univariate AUC and increment correlations for the filing_events
+feature group (docs/13). Read-only, CPU-only, reads the processed panel.
+
+```bash
+./.venv/Scripts/python.exe scripts/audit_filing_events.py
+```
+
+The univariate table quotes train, valid and test side by side on purpose: a
+column that separates in one block and not the others is a regime finding, not
+a feature win, and printing only the strong block would hide exactly that.
+
+## compute_news_sentiment.py
+
+Fills the null sentiment column of the news table (FinBERT,
+P(positive) - P(negative) in [-1, 1]) so sent_mean_30d and its siblings stop
+being structurally empty. Smoke first, then full, then promote:
+
+```powershell
+.venv\Scripts\python.exe scripts\compute_news_sentiment.py --limit 200
+.venv\Scripts\python.exe scripts\compute_news_sentiment.py
+.venv\Scripts\python.exe scripts\compute_news_sentiment.py --promote
+```
+
+--promote swaps the scored table into news.parquet, keeps the original as
+news_unscored.parquet, and refuses to run if that backup already exists.
+The manifest written next to the output records the model and the score
+distribution. A rebuild launched **before** the promote still reads the
+unscored table - the cache is loaded when the process starts.

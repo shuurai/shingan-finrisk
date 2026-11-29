@@ -209,7 +209,12 @@ structured:
   # biased, so calibrating on them produces over-confident probabilities. Isotonic is
   # downgraded to Platt automatically when the calibration fold has few positives.
   calibration: isotonic
-  feature_groups: [ratios, technical, text_counts]
+  # text_counts carries the disclosure/news counts; filing_events (2026-11-29) adds
+  # state indicators and changes against the prior filing — material weakness, deltas
+  # of going-concern/restatement hits, litigation-density change and the filing gap.
+  # Enabling it changes the structured feature matrix, so results from before the
+  # change are not comparable feature-for-feature; see docs/13-filing-events.md.
+  feature_groups: [ratios, technical, text_counts, filing_events]
   params: {}
   use_sample_weight: true
   permutation_importance_repeats: 5

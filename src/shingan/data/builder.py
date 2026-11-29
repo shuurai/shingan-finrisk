@@ -33,6 +33,7 @@ import pandas as pd
 from shingan.__about__ import DATA_SCHEMA_VERSION
 from shingan.config import ProjectConfig
 from shingan.data.schema import (
+    FILING_EVENT_COLUMNS,
     PANEL_COLUMNS,
     RiskLabel,
     event_column,
@@ -44,6 +45,7 @@ from shingan.data.schema import (
 )
 from shingan.data.synthetic import SyntheticDataset, generate_synthetic_dataset
 from shingan.eval.splits import SplitReport, assign_split_column
+from shingan.features.filing_events import compute_filing_event_features
 from shingan.features.ratios import compute_ratios
 from shingan.features.technical import compute_technical_features
 from shingan.features.text import build_text_features
@@ -663,6 +665,33 @@ def build_panel(
     )
     panel = panel.reset_index(drop=True)
     panel = pd.concat([panel, text_features], axis=1)
+
+    # 4.5 Filing-event features. Computed per ``(ticker, filed)`` — exactly the grid
+    # keys — so the join is a 1:1 merge rather than an as-of scan, and a row can only
+    # ever see its own filing and earlier ones. Full coverage is asserted because a
+    # missed key would silently NaN a row: "no event" and "not joined" must stay
+    # distinguishable, the same discipline the structured gate applies elsewhere.
+    event_features = compute_filing_event_features(tables.filings)
+    if len(event_features):
+        rows_before = len(panel)
+        panel = panel.merge(event_features, on=["ticker", "as_of"], how="left", validate="one_to_one")
+        if len(panel) != rows_before:
+            raise RuntimeError(
+                "the filing-event join changed the row count; the event table's "
+                "(ticker, as_of) keys are not unique, which is a bug in "
+                "compute_filing_event_features, not a data problem."
+            )
+        unmatched = int(panel["material_weakness_flag"].isna().sum())
+        if unmatched:
+            logger.warning(
+                "%d of %d grid rows got no filing-event features (no supported "
+                "10-K/10-Q text for that filing); their event columns stay NaN.",
+                unmatched,
+                len(panel),
+            )
+    else:
+        for column in FILING_EVENT_COLUMNS:
+            panel[column] = float("nan")
 
     # 5. Forward-looking targets. Reserved-prefix columns; never features.
     forward = add_forward_targets(

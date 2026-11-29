@@ -25,6 +25,25 @@ The dataset schema and the label definitions are versioned separately via the
   closure verdict.
 
 ### Added
+- Route 1 information sources, part 1 (branch `feat/event-signal-arm`, docs/13,
+  docs/09 section 28): a new `filing_events` feature group (6 columns —
+  material_weakness_flag/new, going_concern_delta, restatement_delta,
+  litigious_density_chg, filing_gap_days) computed per `(ticker, filed)` and
+  joined 1:1 onto the decision grid, so a row can only ever see its own filing
+  and earlier ones. Enabling the group in `structured.feature_groups` changes
+  the structured feature matrix; pre-change structured results are not
+  comparable feature-for-feature.
+- `scripts/compute_news_sentiment.py`: scores the news table with
+  ProsusAI/finbert (`P(positive) - P(negative)` in [-1, 1], label order
+  asserted at load) and fills the null `sentiment` column, un-blocking
+  `sent_mean_30d` / `sent_std_30d` / `sent_neg_share_30d`. Promote keeps an
+  unscored backup and a manifest. Coverage ceiling without news re-collection:
+  ~959 panel rows (6.5%) have any 30-day news flow.
+- `scripts/audit_filing_events.py` + `artifacts/audit/filing_events/`:
+  coverage, univariate AUC by split and increment correlations. Headline
+  finding recorded honestly: test-block AUC 0.74/0.73 (filing_gap_days /
+  material_weakness_flag) but train-block 0.51-0.54 — a regime observation,
+  not a validated feature win.
 - docs/12-text-arm-closure.md: formal closure of the text arm on the real wide pool
   (179 companies, 202 test positives). F1 (text adds no increment) and F3 (LLM worse
   than TF-IDF) are measured; F2 (text shuffle) is explicitly not measured. The root
@@ -189,6 +208,25 @@ The dataset schema and the label definitions are versioned separately via the
   and prints the corpus's build-time budget next to the ceiling.
 
 ### Added
+- Route 1 information sources, part 1 (branch `feat/event-signal-arm`, docs/13,
+  docs/09 section 28): a new `filing_events` feature group (6 columns —
+  material_weakness_flag/new, going_concern_delta, restatement_delta,
+  litigious_density_chg, filing_gap_days) computed per `(ticker, filed)` and
+  joined 1:1 onto the decision grid, so a row can only ever see its own filing
+  and earlier ones. Enabling the group in `structured.feature_groups` changes
+  the structured feature matrix; pre-change structured results are not
+  comparable feature-for-feature.
+- `scripts/compute_news_sentiment.py`: scores the news table with
+  ProsusAI/finbert (`P(positive) - P(negative)` in [-1, 1], label order
+  asserted at load) and fills the null `sentiment` column, un-blocking
+  `sent_mean_30d` / `sent_std_30d` / `sent_neg_share_30d`. Promote keeps an
+  unscored backup and a manifest. Coverage ceiling without news re-collection:
+  ~959 panel rows (6.5%) have any 30-day news flow.
+- `scripts/audit_filing_events.py` + `artifacts/audit/filing_events/`:
+  coverage, univariate AUC by split and increment correlations. Headline
+  finding recorded honestly: test-block AUC 0.74/0.73 (filing_gap_days /
+  material_weakness_flag) but train-block 0.51-0.54 — a regime observation,
+  not a validated feature win.
 - `scripts/audit_window_sensitivity.py` + 10 tests: measures real token lengths under
   candidate windows, reports clipped rows and effective-token spread, and refuses to
   endorse a window scan that cannot vary the input (exit 1). Includes a mutation test
@@ -196,6 +234,25 @@ The dataset schema and the label definitions are versioned separately via the
 - `tests/test_probe_train_throughput.py` + 9 tests for the corrected verdict.
 
 ### Added
+- Route 1 information sources, part 1 (branch `feat/event-signal-arm`, docs/13,
+  docs/09 section 28): a new `filing_events` feature group (6 columns —
+  material_weakness_flag/new, going_concern_delta, restatement_delta,
+  litigious_density_chg, filing_gap_days) computed per `(ticker, filed)` and
+  joined 1:1 onto the decision grid, so a row can only ever see its own filing
+  and earlier ones. Enabling the group in `structured.feature_groups` changes
+  the structured feature matrix; pre-change structured results are not
+  comparable feature-for-feature.
+- `scripts/compute_news_sentiment.py`: scores the news table with
+  ProsusAI/finbert (`P(positive) - P(negative)` in [-1, 1], label order
+  asserted at load) and fills the null `sentiment` column, un-blocking
+  `sent_mean_30d` / `sent_std_30d` / `sent_neg_share_30d`. Promote keeps an
+  unscored backup and a manifest. Coverage ceiling without news re-collection:
+  ~959 panel rows (6.5%) have any 30-day news flow.
+- `scripts/audit_filing_events.py` + `artifacts/audit/filing_events/`:
+  coverage, univariate AUC by split and increment correlations. Headline
+  finding recorded honestly: test-block AUC 0.74/0.73 (filing_gap_days /
+  material_weakness_flag) but train-block 0.51-0.54 — a regime observation,
+  not a validated feature win.
 - `configs/data/stage2_wide.yaml` + `configs/universes/wide_stage2.txt`: the positives
   expansion. The shipped configuration trains on 4 usable positives and a 14B SFT run on
   that count produced a constant answer (docs/09 section 20), so the corpus is rebuilt
@@ -334,6 +391,25 @@ on 5 test positives: it is a measurement of the pipeline, not a performance
 claim, and every table that carries it says so.
 
 ### Added
+- Route 1 information sources, part 1 (branch `feat/event-signal-arm`, docs/13,
+  docs/09 section 28): a new `filing_events` feature group (6 columns —
+  material_weakness_flag/new, going_concern_delta, restatement_delta,
+  litigious_density_chg, filing_gap_days) computed per `(ticker, filed)` and
+  joined 1:1 onto the decision grid, so a row can only ever see its own filing
+  and earlier ones. Enabling the group in `structured.feature_groups` changes
+  the structured feature matrix; pre-change structured results are not
+  comparable feature-for-feature.
+- `scripts/compute_news_sentiment.py`: scores the news table with
+  ProsusAI/finbert (`P(positive) - P(negative)` in [-1, 1], label order
+  asserted at load) and fills the null `sentiment` column, un-blocking
+  `sent_mean_30d` / `sent_std_30d` / `sent_neg_share_30d`. Promote keeps an
+  unscored backup and a manifest. Coverage ceiling without news re-collection:
+  ~959 panel rows (6.5%) have any 30-day news flow.
+- `scripts/audit_filing_events.py` + `artifacts/audit/filing_events/`:
+  coverage, univariate AUC by split and increment correlations. Headline
+  finding recorded honestly: test-block AUC 0.74/0.73 (filing_gap_days /
+  material_weakness_flag) but train-block 0.51-0.54 — a regime observation,
+  not a validated feature win.
 - **Real-data Stage 2.** A 34-company universe and a 2,221-row panel, with the
   SEC filing body corpus (2,222 primary documents, ~10 GB) fetched by a
   caching, resuming downloader after a `403 Undeclared Automated Tool` whose
@@ -415,6 +491,25 @@ contract and a runnable offline pipeline. It does **not** yet contain real-data
 results, and no claim of predictive skill on real companies is made.
 
 ### Added
+- Route 1 information sources, part 1 (branch `feat/event-signal-arm`, docs/13,
+  docs/09 section 28): a new `filing_events` feature group (6 columns —
+  material_weakness_flag/new, going_concern_delta, restatement_delta,
+  litigious_density_chg, filing_gap_days) computed per `(ticker, filed)` and
+  joined 1:1 onto the decision grid, so a row can only ever see its own filing
+  and earlier ones. Enabling the group in `structured.feature_groups` changes
+  the structured feature matrix; pre-change structured results are not
+  comparable feature-for-feature.
+- `scripts/compute_news_sentiment.py`: scores the news table with
+  ProsusAI/finbert (`P(positive) - P(negative)` in [-1, 1], label order
+  asserted at load) and fills the null `sentiment` column, un-blocking
+  `sent_mean_30d` / `sent_std_30d` / `sent_neg_share_30d`. Promote keeps an
+  unscored backup and a manifest. Coverage ceiling without news re-collection:
+  ~959 panel rows (6.5%) have any 30-day news flow.
+- `scripts/audit_filing_events.py` + `artifacts/audit/filing_events/`:
+  coverage, univariate AUC by split and increment correlations. Headline
+  finding recorded honestly: test-block AUC 0.74/0.73 (filing_gap_days /
+  material_weakness_flag) but train-block 0.51-0.54 — a regime observation,
+  not a validated feature win.
 - Project structure, packaging (`hatchling` + `pyproject.toml`) and a
   CPU-only core dependency set so the pipeline runs without a GPU or network.
 - `shingan` CLI with `doctor`, `data synth`, `data build`, `data sft`,

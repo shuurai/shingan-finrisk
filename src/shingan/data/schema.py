@@ -299,6 +299,19 @@ TEXT_COUNT_COLUMNS: tuple[str, ...] = (
     "restatement_hits",
 )
 
+#: Event features derived from consecutive filings of the same ticker. Indicators of
+#: a disclosure state and changes against the prior filing; see
+#: ``shingan.features.filing_events``. The ``event_`` prefix is reserved for label
+#: event-date columns, hence the group name.
+FILING_EVENT_COLUMNS: tuple[str, ...] = (
+    "material_weakness_flag",
+    "material_weakness_new",
+    "going_concern_delta",
+    "restatement_delta",
+    "litigious_density_chg",
+    "filing_gap_days",
+)
+
 LABEL_COLUMNS: tuple[str, ...] = tuple(f"label_{label.value}" for label in RiskLabel)
 LABEL_MASK_COLUMNS: tuple[str, ...] = tuple(f"label_mask_{label.value}" for label in RiskLabel)
 EVENT_COLUMNS: tuple[str, ...] = tuple(f"event_date_{label.value}" for label in RiskLabel)
@@ -391,6 +404,7 @@ FEATURE_SOURCES.update(
                 "going_concern_hits",
                 "uncertainty_hits",
                 "restatement_hits",
+                *FILING_EVENT_COLUMNS,
             )
         },
     }
@@ -434,6 +448,7 @@ PANEL_COLUMNS: tuple[str, ...] = (
     *RATIO_COLUMNS,
     *TECHNICAL_COLUMNS,
     *TEXT_COUNT_COLUMNS,
+    *FILING_EVENT_COLUMNS,
     *LABEL_COLUMNS,
     *LABEL_MASK_COLUMNS,
     *EVENT_COLUMNS,
@@ -449,6 +464,7 @@ FEATURE_GROUPS: dict[str, tuple[str, ...]] = {
     "ratios": RATIO_COLUMNS,
     "technical": TECHNICAL_COLUMNS,
     "text_counts": TEXT_COUNT_COLUMNS,
+    "filing_events": FILING_EVENT_COLUMNS,
 }
 
 #: Prefixes that must never appear in a feature matrix. Anything derived from a

@@ -2837,3 +2837,34 @@ TF-IDF 变体（词 1-1/1-2/1-3、char_wb 2-4/3-5、C 扫描、50k/200k、截断
 0.5756 / fused 0.5965 低或持平）；② 5,982 预算外的文本不存在（prompt 本来就只有
 ~6.2k 字符）；③ 文本对结构化信号无配对增量。**路线 ①（补事件表/新闻/sentiment，
 改信息源）是唯一可能抬天花板的路；路线 ②（收尾）是证据充分的选择。**
+
+
+## 28. 路线①开工：filing 事件特征 + FinBERT sentiment（2026-11-29）
+
+分支 `feat/event-signal-arm`（从 main @ cd3a875 切出）。文本臂结案后的第一批新信息源。
+完整设计、覆盖与判别力数字见 **docs/13-filing-events.md**；此处只记台账要点。
+
+* **事件特征落地**：新特征组 `filing_events`（6 列：material_weakness_flag/new、
+  going_concern_delta、restatement_delta、litigious_density_chg、filing_gap_days），
+  按 `(ticker, filed)` 与网格 1:1 合并，结构上不可能未来函数（有专门测试断言）。
+  原始 filings 只有 10-K/10-Q——没有 8-K，事件只能从年报/季报文本流提取。
+* **重建核验**：新旧面板 14,669 行逐键一致、split 与可观测正样本 154/12/202 不变——
+  新特征只加列不动行。旧面板归档 `panel_stage2_wide_v3_archive.parquet`。
+* **单变量判别力（audit_filing_events 实测）**：test 块 filing_gap_days 0.7381 /
+  material_weakness_flag 0.7278，但 train 块同特征只有 0.51–0.54；valid 12 正全是
+  噪声。**test 强 train 弱 = regime 发现，不是特征胜利**（test=2020–2024）。任何
+  只在 test 出现的 lift 先做分 regime 分析再谈。
+* **sentiment 接通**：`scripts/compute_news_sentiment.py`（ProsusAI/finbert，
+  P(pos)−P(neg)，断言 id2label 顺序）全量 168,541 行 66 秒打完（5090），均值
+  −0.013、31.8% ≤ −0.2；promote 保留 `news_unscored.parquet` 备份 + manifest。
+* **陷阱（再次踩实）**：重建 #1 在 promote 前启动、加载的是未打分 news，
+  `sent_mean_30d` 仍 0/14669——raw 表更换后必须重跑 build，缓存在进程启动时加载。
+  重建 #2 才是有效面板：`sent_mean_30d` 959 非空（6.54%），行集与正样本 154/12/202
+  不变。门禁 BLOCK 4 → **3**：`all_nan_signal_columns` 1 → 0 解除；剩余含两个读旧
+  SFT 目录的 prompt 缺陷，v4 语料重建后重测。
+* **覆盖硬上限**：不做新闻补采时，sentiment 最多触及 959 行（6.5%，30 天窗口有
+  新闻流的面板行）；2008 正样本在当前数据下不可能有新闻（§27.12 结论不变）。
+* **测试**：`tests/test_filing_events.py`（18 条，含短语 mutation）、
+  `tests/test_compute_news_sentiment.py`（8 条）；全套 667 passed / 1 skipped。
+* **下一步待拍板**：语料 v4 重建（是否把新列加入 PROMPT_SIGNAL_COLUMNS = 独立契约
+  决策）→ structured 基线重训 → 与 0.576/0.5965 配对比较。

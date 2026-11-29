@@ -31,6 +31,7 @@
 | [09 LoRA 评测接入](09-lora-evaluation.md) | 把已训好的适配器接进评测的**步骤日志**：目标、决策与理由、实际命令、产物、验证了什么与没验证什么（含零样本对照臂 `text_only_zero_shot` 与它的指令契约缺口） | 想知道"文本轨有没有增量"这个问题的答案从哪来的人 |
 | [10 切分几何修订](10-split-geometry.md) | **决策文档（已拍板方案 A，2026-09-26）**：39 个真实正样本里 69% 落在切分空档的根因（fraud 的 730 天 purge 绑架 + test 从 2021 起跳过 2020）、四个方案的实测对比、已执行方案与其代价 | 决定真实评测数字何时变得可判定的人 |
 | [12 文本臂终局结论](12-text-arm-closure.md) | **结案**：F1/F3 证伪成立（宽池 202 正样本，文本臂无增量、LLM 不如词袋）、F2 未测量；根因链与可引用结论、复现命令 | 想知道项目结论是什么、为什么停止文本臂投入的人 |
+| [13 事件特征与新闻 sentiment](13-filing-events.md) | 路线①第一批信息源：`filing_events` 特征组（6 列，test AUC 0.74/0.73 但 train 0.51–0.54，regime 发现不是胜利）、FinBERT 打分接通 `sent_mean_30d`（覆盖上限 6.5%） | 想知道天花板要怎么抬、第一批新信息源测出了什么的人 |
 | [ADR-0001](adr/0001-project-name.md) | 项目命名决策记录 | — |
 | [ADR-0002](adr/0002-training-stack-windows.md) | cu128/Blackwell 与训练栈选择（TRL+PEFT+bitsandbytes） | — |
 | [ADR-0003](adr/0003-dual-track-over-single-lora.md) | 为什么拒绝"单一 LoRA 吞下全部输入" | — |
@@ -51,6 +52,7 @@
 | 组件 | 状态 | 说明 |
 | --- | --- | --- |
 | **文本臂终局结论**（docs/12） | **已结案（2026-11-29）** | 真实宽池 test 202 正样本上 F1/F3 证伪成立：LLM 文本轨无增量、不如词袋；权威判决见 [12](12-text-arm-closure.md)。下表逐组件的旧状态若与本行冲突，以本行为准 |
+| **路线①信息源（docs/13）** | **进行中（2026-11-29）** | 分支 `feat/event-signal-arm`：`filing_events` 特征组 + FinBERT sentiment 已落地面板（行集不变），语料 v4 与 structured 重训待跑 |
 | 包结构 / `pyproject.toml` / `src/shingan/` 模块划分 | 已实现·已验证 | hatchling，版本单一来源于 `src/shingan/__about__.py` |
 | CLI 命令面（`doctor` / `data` / `train` / `eval` / `demo` / `publish`） | 已实现·已验证 | 见 `src/shingan/cli.py`，Typer + Rich |
 | 合成数据生成器（`data/synthetic.py`） | 已实现·已验证 | 确定性、离线，`shingan data synth` |
