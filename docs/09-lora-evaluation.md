@@ -2993,3 +2993,11 @@ sentiment）/ core_sent / core_sent_events。
 * **剩余候选（均需显式同意、属新立项）**：③改标签 / 改目标、换 2004+ 新闻源或事件表。
   本轮只做收尾，未启动任何一项。
 * 全套测试 740 passed / 1 skipped；工作区改动提交后合回 main。
+
+## 33. 周线做空事件层结案（2026-12-01）
+
+* 用户拍板 4 前提：大池 180 只美股大盘、周线 SMA20/50、最长 20 周、允许做空、事件信号由我推荐；核心问题是「价格下穿 SMA20 是否有效指向完整死叉」。会话切「莫博士」专家，但本任务是大模型无关的量化实测，未调用付费生成。
+* **Q1 有效**：10,610 early / 1,712 full；P(full|early)=28.8% vs 同年同标的随机 22.0%，配对 lift +0.0682 CI [+0.0524, +0.0830]，8/9 参数稳健；hold=10 周消失是慢均线机制。
+* **Q2 NO_GO**：配对 −0.00839 CI [−0.01669, +0.00083] 跨零，9/9 参数；纯固定持有 −0.01878 CI 全负；完整死叉入场同样 NO_GO。路径差距单调扩大到 −2.00% 无补偿；熊市 `^GSPC<MA200` 门控也 NO_GO。**预测有效 ≠ 交易有效**。
+* **事件层零增量**：filing 9/9 跨零、news 全期 8/9 跨零；news 2009–2023 的「显著负」在 news90 / sma10_30 / hold10 下变跨零，判为区间选择伪影。
+* 新增 `scripts/audit_sma_crossover.py`（日线基线，已被周线口径取代）、`scripts/probe_weekly_event_alignment.py`、`scripts/audit_weekly_short_entry.py`、`scripts/summarise_weekly_sweep.py`；全部 CPU 只读、`--self-check` mutation 自检、ruff clean。权威判决见 [17](17-weekly-short-closure.md)。未重训、未改 12 列契约、未联网、未改面板。

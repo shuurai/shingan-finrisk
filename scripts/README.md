@@ -624,3 +624,87 @@ no new Python dependency.
 `tests/test_serve_model_ui.py::test_frontend_read_form_collects_news_body` calls
 the same CLI (skipped when node is not on PATH). Output is one JSON object;
 exit 0 = pass, 1 = failed.
+
+## audit_sma_crossover.py -- read-only daily SMA20/50 baseline audit
+
+Diagnoses whether a *daily* 20/50 golden cross has any after-cost timing edge
+before a secondary model is considered. Uses the local daily panel, triple-barrier
+outcomes, a random-timing paired control and a year-block bootstrap; a positive
+raw mean is treated as market drift, not skill. The verdict is three-valued
+(NOT_MEASURED / NO_GO / GO_CANDIDATE) with a single-year concentration gate.
+Measured 2026-11-30: 9,375 crosses, paired excess +0.35% with 95% CI
+[-1.12%, +2.15%] crossing zero, 8/8 parameter sweeps NO_GO.
+**Superseded for the actual strategy**: the user's SMA is weekly, not daily.
+This script stays as a reproducible probe, not a strategy deliverable.
+
+```powershell
+.venv\Scripts\python.exe scripts\audit_sma_crossover.py --self-check
+.venv\Scripts\python.exe scripts\audit_sma_crossover.py
+```
+
+## probe_weekly_event_alignment.py -- weekly SMA20/50 x event-signal feasibility
+
+Read-only coverage probe for the clarified objective: a financial-event signal
+layer supporting a **weekly** 20/50 crossover. Aggregates daily bars to W-FRI
+weekly bars, detects golden/death crosses, then joins strictly backward-looking
+news sentiment (recomputed at the cross date) and filing-event state (as-of
+join with explicit staleness). Reports how many crosses can carry an event
+signal at all, and where coverage breaks down. No returns, no labels, no
+forward columns, and no verdict on edge. `--self-check` includes a look-ahead
+mutation: shifting the cutoff forward must change the answer.
+
+```powershell
+.venv\Scripts\python.exe scripts\probe_weekly_event_alignment.py --self-check
+.venv\Scripts\python.exe scripts\probe_weekly_event_alignment.py
+.venv\Scripts\python.exe scripts\probe_weekly_event_alignment.py --news-window 90 --out-dir artifacts\audit\weekly_event_probe_w90
+```
+
+Measured 2026-11-30: 3,436 weekly crosses (1,723 golden / 1,713 death);
+recomputed news coverage 55.8% (30 d) / 58.0% (90 d); filing-state staleness
+median 44 d, p90 85 d; news coverage 0.0% for 2004-2008, ~72% for 2009-2023,
+3.4% for 2024 (the local news snapshot ends 2024-01-09). Reusing the panel's
+`sent_mean_30d` column would anchor the window to the quarterly filing date
+instead of the cross date -- a semantic mismatch, not just a 2 pp coverage gap.
+
+## audit_weekly_short_entry.py -- weekly short entry vs full death cross
+
+Falsifiable event study for the clarified objective: a **weekly** SMA20/50 short
+strategy on the larger equity pool (180 tradable tickers), max 20-week hold,
+short allowed. It separates two questions that look like one:
+
+* Q1: does price crossing below SMA20 front-run a full death cross (SMA20 below
+  SMA50) within the hold window? The control is a random week on the same ticker
+  in the same year, because death crosses cluster in bear regimes.
+* Q2: does shorting at that early entry beat shorting at the paired random time,
+  with the same horizon, cost and triple barrier?
+
+Entry is the open of the next weekly bar (no same-bar fill); barrier width is
+weekly volatility x sqrt(hold). Both a barrier and a pure fixed-hold return are
+computed. The event layer joins filing-event state as-of the cross week's last
+trading day (with explicit staleness) and recomputes news sentiment at the cross
+date. A path diagnostic and a `^GSPC < MA200` regime split explain why Q1 and
+Q2 can disagree. `--self-check` has 7 assertion groups incl. sign, PIT, path
+and regime mutations.
+
+Measured 2026-11-30 (main run): 10,610 early entries, 1,712 full crosses;
+P(full|early)=28.8% vs P(full|random)=22.0%, lift +0.0682 CI [+0.0524, +0.0830];
+paired excess -0.00839 CI [-0.01669, +0.00083] -> NO_GO; fixed hold -0.01878
+CI [-0.02989, -0.00666]. **9/9 parameter runs NO_GO**; filing layer 9/9 crossing
+zero; bear-regime subset also NO_GO. No retrain, no SFT rebuild, no contract
+change.
+
+```powershell
+.venv\Scripts\python.exe scripts\audit_weekly_short_entry.py --self-check
+.venv\Scripts\python.exe scripts\audit_weekly_short_entry.py
+.venv\Scripts\python.exe scripts\audit_weekly_short_entry.py --hold 10 --out-dir artifacts\audit\weekly_short_entry_sweep\hold10
+```
+
+## summarise_weekly_sweep.py -- consolidate all parameter runs
+
+Reads `report.json` from the main run and every sweep subdirectory, and renders
+`sensitivity.md` with Q1 lift, Q2 paired excess, verdict and event-layer CIs
+side by side. Run it after any sweep so no conclusion rests on one parameter set.
+
+```powershell
+.venv\Scripts\python.exe scripts\summarise_weekly_sweep.py
+```

@@ -11,6 +11,46 @@ The dataset schema and the label definitions are versioned separately via the
 
 ## [Unreleased]
 
+### Added
+- Two read-only feasibility probes for the clarified **weekly** SMA20/50 plus
+  financial-event-signal objective (not a new strategy and not a retrain):
+  `scripts/audit_sma_crossover.py` (daily baseline, superseded by the weekly
+  clarification) and `scripts/probe_weekly_event_alignment.py` (W-FRI weekly
+  crosses vs point-in-time news / filing-event coverage). The latter measures
+  3,436 weekly crosses, 55.8% recomputed news coverage, 44 d median filing
+  staleness, and structural gaps (2004-2008 at 0%, 2024 at 3.4%). Both carry
+  `--self-check` with look-ahead / mutation assertions. No SFT rebuild, no
+  adapter retrain, no change to the 12-column prompt contract, no network.
+- Weekly short-entry event study on the larger pool (180 tradable tickers,
+  W-FRI SMA20/50 **weeks**, max 20-week hold, short allowed):
+  `scripts/audit_weekly_short_entry.py` and `scripts/summarise_weekly_sweep.py`.
+  Measured 10,610 early entries (price crossing below SMA20) and 1,712 full
+  death crosses. Q1 front-running lift **+0.0682** (95% CI [+0.0524, +0.0830])
+  over a same-year same-ticker random control, robust in 8/9 parameter runs and
+  absent only at a 10-week horizon (a slow death cross needs time to form).
+  Q2 tradeable edge: paired excess **-0.00839** (CI [-0.01669, +0.00083]) ->
+  **NO_GO in 9/9 runs**; the fixed-hold run is significantly negative at
+  -0.01878 (CI [-0.02989, -0.00666]). The path diagnostic shows the
+  early-vs-random gap widening monotonically to -2.00% at week 20 with no
+  recovery; a bear-market (`^GSPC` < MA200) subset is also NO_GO (-0.00488,
+  CI [-0.03491, +0.02149]). Financial-event layer: filing negative-state
+  increment crosses zero in 9/9 runs, news sentiment in 8/9. An apparent
+  "significant" news 2009-2023 result flips to crossing zero under three
+  parameter changes and contradicts the all-years row, so it is recorded as an
+  interval-selection artefact, not a finding. Conclusion: the early entry does
+  predict the death cross but is not a valid short entry; a filter cannot
+  manufacture edge the primary does not have. `--self-check` has 7 assertion
+  groups with sign, PIT, path and regime mutations. No retrain, no SFT rebuild,
+  no 12-column contract change, no network.
+
+### Closed
+- Weekly short-entry decision is finalised in `docs/17-weekly-short-closure.md`
+  (2026-12-01): Q1 front-running lift is real (+0.0682, CI [+0.0524, +0.0830]),
+  but the tradeable Q2 is NO_GO in 9/9 runs and both filing/news event layers
+  produce zero paired increment. Read-only closure, no retrain, no contract change,
+  no network; entry docs and the project memory were synchronised. Stop investing
+  in this direction; any new universe / target / primary signal needs explicit approval.
+
 ### Fixed
 - Entry-document status sync to the 2026-11-29 text-arm closure. `README.md`,
   `docs/index.md`, `docs/04-training.md` and `docs/05-evaluation.md` still said
