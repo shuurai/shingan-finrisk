@@ -162,8 +162,41 @@ cd D:\workspace\shingan-finrisk
 | --- | --- |
 | `scripts/serve_model_ui.py` | CLI + HTTP server + 纯契约函数 + 懒加载 `ModelSession` |
 | `scripts/model_ui.html` | 预定义表单、结果/ prompt / 身份三栏、警示横幅 |
-| `tests/test_serve_model_ui.py` | 28 条测试（契约、解析、citation、HTTP、CLI、mutation） |
+| `scripts/check_model_ui_js.py` | node + DOM stub 执行前端 JS，`readForm()` 契约 + mutation 自检 |
+| `tests/test_serve_model_ui.py` | 29 条测试（契约、解析、citation、HTTP、CLI、mutation、前端 JS） |
 | `artifacts/audit/model_ui_smoke.json` | 真实 GPU 冒烟产物（被 gitignore，故结论写进本文件） |
 | `artifacts/audit/model_ui_samples.json` / `model_ui_form.json` / `model_ui_prompt.txt` | 样例、表单、渲染 prompt（复核用，被 gitignore） |
 
 复现全套：`./.venv/Scripts/python.exe -m pytest tests/test_serve_model_ui.py -q`
+
+---
+
+## 9. 修复：前端 `undefined (reading 'value')`（2026-11-30）
+
+首版上线后，浏览器点「运行推理」/「对照」/「仅渲染 prompt」任意按钮都报
+`TypeError: Cannot read properties of undefined (reading 'value')`。
+
+**根因**：`model_ui.html` 的 `docBlock()` 把 NEWS 的 textarea 存成 `inputs.text`，
+而 `collectDocs()` 对 news 读 `g('body')` → `box._inputs['body']` 是 `undefined`，
+一取 `.value` 就抛错。默认载入的第一个样例（2020 正样本）带 1 条新闻，所以**必现**；
+filing 块因为键名恰好都是 `text` 反而正常。Python 侧 28 条测试只覆盖 HTTP handler
+与 prompt 契约，**从未执行浏览器 JS**，这是漏网原因——不是后端契约问题，
+`/api/render` 用同一份表单 POST 一直是 200。
+
+**修复**：`docBlock()` 用 `const bodyKey = kind === 'filing' ? 'text' : 'body';`
+并以 `inputs[bodyKey]` 存储，写入键与 `collectDocs()` 读取键同源（与本项目
+「显示值 = 判定值 = 记录值同源」同一条纪律）。服务每次请求都读磁盘上的 HTML，
+改完无需重启，刷新页面即可。
+
+**回归检查**：新增 `scripts/check_model_ui_js.py`，用 node（本机 22.22.2）+ 最小 DOM stub
+执行页面 `<script>`（跳过 `init()` 的 fetch），构造 filing + news 各一条并调用
+`readForm()`，断言 `text` / `body` / 数值信号 / 空信号为 null / `as_of` 全部正确；
+再把修复行改回坏键做 mutation，**要求检查必须失败**。实测 mutation 精确复现了
+用户看到的那条错误文本。
+
+```powershell
+.venv\Scripts\python.exe scripts\check_model_ui_js.py
+```
+
+`tests/test_serve_model_ui.py` 增 1 条测试调用同一 CLI（无 node 时 skip），现 29 条。
+本轮未重建 SFT、未重训、未改 12 列 prompt 契约。

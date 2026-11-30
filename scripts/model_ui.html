@@ -195,8 +195,12 @@ function docBlock(container, kind, data) {
   del.onclick = () => box.remove();
   row1.append(del);
   const row2 = el('div', 'row');
-  inputs.text = field(row2, kind === 'filing' ? 'text' : 'body', data?.text ?? data?.body ?? '', 'textarea');
-  inputs.text.classList.add('wide');
+  // collectDocs() reads g('body') for news and g('text') for filings. Store the
+  // textarea under that SAME key -- storing every body as inputs.text made
+  // g('body') undefined and threw "Cannot read properties of undefined".
+  const bodyKey = kind === 'filing' ? 'text' : 'body';
+  inputs[bodyKey] = field(row2, bodyKey, data?.text ?? data?.body ?? '', 'textarea');
+  inputs[bodyKey].classList.add('wide');
   box.append(row1, row2);
   box._inputs = inputs;
   container.append(box);

@@ -1,8 +1,8 @@
 # Shingan 心眼
 
 [![ci](https://github.com/shuurai/shingan-finrisk/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/shuurai/shingan-finrisk/actions/workflows/ci.yml)
-![tests](https://img.shields.io/badge/tests-286%20passed-brightgreen)
-![coverage](https://img.shields.io/badge/coverage-44%25-yellow)
+![tests](https://img.shields.io/badge/tests-740%20passed-brightgreen)
+![coverage](https://img.shields.io/badge/coverage-51%25-yellow)
 ![python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)
 ![license](https://img.shields.io/badge/license-Apache--2.0-blue)
 
@@ -11,6 +11,8 @@
 > Shingan is an open-source proof of concept for a financial risk model built as two cooperating tracks. **Track A** is a calibrated gradient-boosted model over structured financial and market signals. **Track B** is a QLoRA instruction-tuned language model reading SEC filings and financial news. A thin **fusion** layer combines both and emits evidence-grounded risk assessments for three label families: credit, fraud/misstatement, and tail risk. The design target is ranking quality and calibration under strict point-in-time discipline with purged, embargoed time-series validation — **not** return forecasting.
 
 **Status: POC with a first real-data result, and that result is provisional.** The pipeline runs end to end on **synthetic data**, which proves it is connected and nothing more. Stage 2 has now also been executed against real SEC and market data — 34 companies, one label (`tail_risk`), 39 positives of which 5 fall in the test block. Those numbers are real measurements on real filings and prices, but they rest on a sample far too small to support a performance claim, and they appear in **one row of the status table** plus the caveat list below — every ablation table in between comes from `shingan demo` on synthetic data, where the signal is planted by the generator. The SEC filing *text* corpus has since been downloaded (2,222 primary documents), the panel rebuilt with live text features, and **the evaluation re-run on that panel** — which is why `structured` moved 0.7686 → 0.6294, why the text-only PR-AUC moved 0.2400 → 0.2956, and why the comparison now carries `structured_matched` as a fourth row. Everywhere else, the numbers in the documentation are still **targets or gates**, not achieved values.
+
+> **Closure update (2026-11-30):** this provisional result is superseded by the real-data wide pool (179 names / 14,669 rows; test 3,521 rows with **202 positives**). The text arm is closed: F1/F3 falsified, LoRA AUC **0.5209** below every model-free baseline, TF-IDF **0.5670** > LoRA, and the strongest panel read is fused **0.5965** -- an increment from structured-signal combination, not LLM text. Under the current label and information sources the text track carries no measurable increment. See [docs/12](docs/12-text-arm-closure.md) and the [POC closure](docs/16-poc-closure.md). The 34-company / 5-positive figures above are kept only as a historical record.
 
 - Repository: [`shuurai/shingan-finrisk`](https://github.com/shuurai/shingan-finrisk)
 - Dataset card: [`shuurai2000/shingan-finrisk-labels`](https://huggingface.co/datasets/shuurai2000/shingan-finrisk-labels) (published)

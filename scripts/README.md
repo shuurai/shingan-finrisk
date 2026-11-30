@@ -602,3 +602,25 @@ form shows that empty NEWS block rather than inventing an article.
 Long first loads are safest in your own PowerShell -- WorkBuddy logout kills
 background shells. Single generation takes roughly 50-70 s; the two-arm
 comparison roughly 2 minutes.
+
+## check_model_ui_js.py -- execute the page's browser JS without a browser
+
+The pytest suite covers the HTTP handler and the prompt contract, but it does
+not run the `<script>` inside `model_ui.html`. A key mismatch there once shipped
+as `TypeError: Cannot read properties of undefined (reading 'value')` on the
+first click: `docBlock()` filed a NEWS textarea under `inputs.text` while
+`collectDocs()` read `g('body')`. This checker runs the page script under node
+with a minimal DOM stub, builds both a filing and a news block, calls
+`readForm()`, and asserts the collected payload (text / body / signals / as_of).
+It then mutates the fixed key back to the broken one and **requires the check to
+fail**, so the guard cannot silently pass. Node is the only extra requirement;
+no new Python dependency.
+
+```powershell
+.venv\Scripts\python.exe scripts\check_model_ui_js.py
+.venv\Scripts\python.exe scripts\check_model_ui_js.py --html scripts\model_ui.html
+```
+
+`tests/test_serve_model_ui.py::test_frontend_read_form_collects_news_body` calls
+the same CLI (skipped when node is not on PATH). Output is one JSON object;
+exit 0 = pass, 1 = failed.

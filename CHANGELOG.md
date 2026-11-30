@@ -23,8 +23,29 @@ The dataset schema and the label definitions are versioned separately via the
   or measured numbers changed; this fixes "the lower-fidelity copy is the
   defect" — a reader starting from README used to get the opposite of the
   closure verdict.
+- Model test bench front-end JS: `docBlock()` stored a NEWS textarea under
+  `inputs.text` while `collectDocs()` read `g('body')`, so clicking any button
+  on the default sample (which contains one news item) threw `TypeError: Cannot
+  read properties of undefined (reading 'value')`. Fixed by storing the textarea
+  under the same `bodyKey` the collector reads. Added
+  `scripts/check_model_ui_js.py` (node + a minimal DOM stub executes the page
+  script, asserts `readForm()` collects filing text / news body / signals, and
+  requires a mutated copy with the broken key to fail) plus one pytest calling
+  that CLI. The Python suite never executed the browser JS, which is why the
+  original 28 tests missed it.
 
 ### Added
+- POC closure (docs/16): a single overview of the final verdict. Under the
+  current `tail_risk` label and information sources the LLM text track has no
+  measurable increment; the citable result is the structured/fused track
+  (strongest panel read fused 0.5965), with LoRA at 0.5209 below every
+  model-free baseline. Both information-source routes (filing events +
+  FinBERT sentiment, then a 7x news-coverage expansion) returned paired
+  increments crossing zero. Nothing is rebuilt, retrained, or added to the
+  12-column prompt contract; the two remaining candidates (change the label,
+  or fetch a genuinely 2004+ news source) are explicitly new projects that
+  require separate approval. Entry documents synced: README badges/status,
+  docs/index.md status table, docs/09 section 32.
 - Local model test bench with a predefined form (docs/15, branch
   feat/event-signal-arm): scripts/serve_model_ui.py + scripts/model_ui.html +
   tests/test_serve_model_ui.py (28 tests). It serves a form reproducing the

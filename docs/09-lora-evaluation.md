@@ -2971,6 +2971,25 @@ sentiment）/ core_sent / core_sent_events。
 * **交付**：`scripts/serve_model_ui.py` + `scripts/model_ui.html` + 28 条测试
   （含 disable_adapter 的 mutation 断言、citation 编造引用断言、HTTP 层不加载模型断言）；
   `--self-check` / `--render-only` / `--dump-samples` / `--smoke` 四个 CLI 入口。
+* **后续修复（2026-11-30 09:25，见 docs/15 §9）**：浏览器点任意按钮报
+  `TypeError: Cannot read properties of undefined (reading 'value')`；根因是
+  `docBlock()` 把 NEWS textarea 存成 `inputs.text` 而 `collectDocs()` 读 `g('body')`。
+  改为 `inputs[bodyKey]` 同源存储；新增 `scripts/check_model_ui_js.py`（node + DOM stub
+  执行前端 JS 并做 mutation 自检），UI 测试由 28 增至 29 条、全套 740 passed / 1 skipped。
+  本行 28 条是当日首版交付的历史记录，按「标注被取代、不改数字」保留。
 * **另发现（本轮未动）**：`CHANGELOG.md` 有 5 个 `### Added`，历史 PowerShell 全量
   `Replace` 把 Route 1 / Route 2 / increment 等条目复制到了每个版本段（854 行）。
   本轮新条目只精确插入到 Unreleased 一处，历史重复留待单独整理。
+
+## 32. POC 收尾（2026-11-30）
+
+* **决策**：用户拍板「收尾结案」。文本臂与两条信息源路线均已结案（§27–§31），
+  不再投入 GPU 小时；不重建语料 v4、不重训、不扩张 `PROMPT_SIGNAL_COLUMNS`。
+* **可引用口径收敛**：真实宽池（14,669 行 / 370 正、test 3,521 行 / 202 正）上
+  面板最强读数 fused 0.5965、文本上界 TF-IDF 0.5670、LoRA 平衡重训 0.5209
+  低于全部无模型基线。旧 34 家 / test 5 正面板与 `20260921T073120Z.*` 不可引用。
+* **新增** `docs/16-poc-closure.md` 作为整个 POC 的总览；入口文档同步
+  （README 徽章 286→740 passed、英文 Status 段加结案标注；docs/index.md 目录与状态表）。
+* **剩余候选（均需显式同意、属新立项）**：③改标签 / 改目标、换 2004+ 新闻源或事件表。
+  本轮只做收尾，未启动任何一项。
+* 全套测试 740 passed / 1 skipped；工作区改动提交后合回 main。

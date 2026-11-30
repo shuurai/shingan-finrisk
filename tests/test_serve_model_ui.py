@@ -460,3 +460,35 @@ def test_render_only_cli(tmp_path: Path, capsys) -> None:
     assert SYSTEM_PROMPT in text
     assert "<AS_OF>2020-02-21</AS_OF>" in text
     assert "wrote" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------------------
+# Browser JS: the Python suite does not execute scripts/model_ui.html
+# ---------------------------------------------------------------------------
+
+
+def test_frontend_read_form_collects_news_body() -> None:
+    """Regression guard for "undefined (reading 'value')" in the browser.
+
+    docBlock() used to store a NEWS textarea as inputs.text while collectDocs()
+    read g('body'). These tests never execute the page script, so the only way
+    to catch it is to run it under node. The checker also mutates the fixed key
+    back to the broken one and requires the check to fail.
+    """
+    import shutil
+    import subprocess
+
+    if not shutil.which("node"):
+        pytest.skip("node not available for the browser-JS harness")
+    checker = ROOT / "scripts" / "check_model_ui_js.py"
+    proc = subprocess.run(
+        [sys.executable, str(checker), "--html", str(mod.HTML_PATH)],
+        capture_output=True, text=True, timeout=90,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    report = json.loads(proc.stdout)
+    assert report["ok"] is True
+    assert report["form"]["news"][0]["body"] == "Weak demand hit the quarter."
+    assert report["assertions"]["mutation_detected"] is True
+    assert "undefined" in report["mutation_error"]
+
